@@ -522,10 +522,13 @@ class ServerPreferences(tk.Frame):
         self._publish_state()
 
     def send_chat_message(self, text):
-        if self.server.running:
-            return self.server.send_chat(text)
-        if self.client.running:
+        # A non-coordinator can have its local discovery server running while
+        # its secure client session is connected to the coordinator. Prefer
+        # the authenticated client channel in that case.
+        if self._client_status == "connected" and self.client.running:
             return self.client.send_chat(text)
+        if self._is_coordinator and self.server.running:
+            return self.server.send_chat(text)
         return False
 
     def revoke_selected_device(self):
