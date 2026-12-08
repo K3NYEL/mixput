@@ -47,7 +47,7 @@ class ServerPreferences(tk.Frame):
             on_chat=self._queue_chat,
             on_devices=self._queue_server_devices,
             pairing_store=self.pairings,
-            on_deskflow_fingerprint=self.manager.trust_client_fingerprint,
+            on_deskflow_fingerprint=self._trust_deskflow_client_fingerprint,
         )
         self.client = NetworkClient(
             on_message=self._queue_log,
@@ -334,28 +334,40 @@ class ServerPreferences(tk.Frame):
     def _queue_deskflow_metadata(self, metadata):
         self._ui_events.put(("deskflow_metadata", metadata))
 
-    def _start_deskflow_server(self):
+    def _authorized_deskflow_names(self):
         records = self.server.pairings.list_authorized_clients()
-        records_by_id = {record.get("id"): record for record in records}
-        connected_ids = [
-            device.get("id") for device in self.server.connected_devices[1:]
-            if device.get("id") in records_by_id
-        ]
-        ordered = [records_by_id[item] for item in connected_ids]
-        ordered.extend(record for record in records if record.get("id") not in set(connected_ids))
         names = [self.host_screen]
-        for record in ordered[:3]:
+        for record in records[:3]:
             try:
                 names.append(computer_name_for_token(record.get("token", "")))
             except ValueError:
                 continue
-        names = tuple(names)
+        return tuple(names)
+
+    def _trust_deskflow_client_fingerprint(self, fingerprint):
+        # This callback runs in the Mixput socket worker. It performs no Tk calls:
+        # the server topology must include this client before its fingerprint is
+        # acknowledged and the client starts Deskflow.
+        self.manager.trust_client_fingerprint(fingerprint)
+        if self._role != "server" or not self._sharing_enabled:
+            return
+        names = self._authorized_deskflow_names()
         if self.manager.server_running and names == self._deskflow_server_screens:
             return
+        self.manager.start_server(names, local_computer=self.host_screen)
+        self._deskflow_server_screens = names
+        self._queue_log("[Mixput] Deskflow topology updated for an authenticated client.")
+
+    def _start_deskflow_server(self):
+        computer_names = self._authorized_deskflow_names()
+        if self.manager.server_running and computer_names == self._deskflow_server_screens:
+            return
         try:
-            fingerprint = self.manager.start_server(names, local_computer=self.host_screen)
+            fingerprint = self.manager.start_server(
+                computer_names, local_computer=self.host_screen
+            )
             self.server.set_deskflow_fingerprint(fingerprint)
-            self._deskflow_server_screens = names
+            self._deskflow_server_screens = computer_names
             self._queue_log("[Mixput] Deskflow server is active.")
         except (DeskflowError, OSError, ValueError) as error:
             self._server_status = "error"
