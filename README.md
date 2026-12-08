@@ -2,6 +2,10 @@
 
 Mixput is a cross-platform software KVM for sharing one keyboard and mouse across up to **four computers** on the same trusted local network. It uses [Barrier](https://github.com/debauchee/barrier) as the keyboard/mouse engine and keeps Mixput's interface, device discovery, encrypted pairing, authorization, and session coordination.
 
+## Architecture
+
+See [the architecture guide](docs/ARCHITECTURE.md) for module responsibilities, dependency boundaries, and the incremental refactoring plan.
+
 ## How sharing works
 
 1. Install Barrier on every computer that will participate.
