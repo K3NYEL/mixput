@@ -90,7 +90,7 @@ class BarrierManager:
         self._lock = threading.RLock()
         self._server: subprocess.Popen | None = None
         self._client: subprocess.Popen | None = None
-        self._log_streams = []
+        self._log_streams = {"server": None, "client": None}
 
     @staticmethod
     def _binary_candidates(name: str) -> list[Path]:
@@ -198,8 +198,14 @@ class BarrierManager:
 
     def _log_file(self, role: str):
         path = self.profile_dir / f"{role}.log"
+        previous = self._log_streams.get(role)
+        if previous:
+            try:
+                previous.close()
+            except OSError:
+                pass
         stream = path.open("a", encoding="utf-8")
-        self._log_streams.append(stream)
+        self._log_streams[role] = stream
         return stream
 
     def start_server(self, screen_names: Iterable[str], local_screen: str | None = None) -> str:
@@ -266,11 +272,19 @@ class BarrierManager:
         with self._lock:
             process, self._server = self._server, None
         self._stop_process(process)
+        stream = self._log_streams.get("server")
+        if stream:
+            stream.close()
+            self._log_streams["server"] = None
 
     def stop_client(self) -> None:
         with self._lock:
             process, self._client = self._client, None
         self._stop_process(process)
+        stream = self._log_streams.get("client")
+        if stream:
+            stream.close()
+            self._log_streams["client"] = None
 
     @staticmethod
     def _stop_process(process) -> None:
@@ -294,9 +308,10 @@ class BarrierManager:
     def shutdown(self) -> None:
         self.stop_client()
         self.stop_server()
-        for stream in self._log_streams:
-            try:
-                stream.close()
-            except OSError:
-                pass
-        self._log_streams.clear()
+        for role, stream in self._log_streams.items():
+            if stream:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+                self._log_streams[role] = None
