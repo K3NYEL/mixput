@@ -136,6 +136,15 @@ class DeskflowManager:
             return located
         return next((str(path) for path in cls._binary_candidates() if path.is_file()), None)
 
+    def _flatpak_command_prefix(self) -> list[str] | None:
+        flatpak = self._flatpak_launcher()
+        if not flatpak:
+            return None
+        return [
+            flatpak, "run", f"--filesystem={_safe_path(self.profile_dir)}:rw",
+            "--command=deskflow-core", FLATPAK_APP_ID,
+        ]
+
     def availability(self) -> tuple[bool, str]:
         binary = self.find_binary()
         command_prefix = [binary] if binary else self._flatpak_command_prefix()
