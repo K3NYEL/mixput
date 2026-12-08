@@ -270,6 +270,7 @@ class BarrierManager:
             self._client = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=self._log_file("client"),
                 stderr=subprocess.STDOUT, cwd=str(self.profile_dir),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if self._client.poll() is not None:
                 raise BarrierError("Barrier client exited during startup. Check client.log.")
