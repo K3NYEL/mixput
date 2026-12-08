@@ -24,7 +24,7 @@ class App(tk.Canvas):
     NAV_ITEMS = (
         ("home", "Home"),
         ("server", "Sharing"),
-        ("server_logs", "Server Logs"),
+        ("server_logs", "Mixput Logs"),
         ("settings", "Settings"),
     )
 
@@ -44,8 +44,6 @@ class App(tk.Canvas):
 
         self._build_shell()
         self._build_pages()
-        panel = self.connection_panel.server_preferences
-        self.discovery.start()
         # Discovery only reports nearby Mixput instances; Deskflow owns all sessions.
         self.show_page("home")
         self.after(1500, self.check_for_updates)
