@@ -67,10 +67,12 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = False
         self._is_coordinator = False
         self._server_status = "stopped"
+        self._deskflow_error = None
         self._client_status = "disconnected"
         self._active_port = 8080
         self._deskflow_client_endpoint = None
         self._deskflow_server_screens = ()
+        self._deskflow_error = None
         self._session_devices = []
         self._authorized_devices = []
         self.local_ip = "0.0.0.0"
@@ -362,10 +364,12 @@ class ServerPreferences(tk.Frame):
             self._ui_events.put(("deskflow_server_error", str(error)))
             raise
         self._deskflow_server_screens = names
+        self._deskflow_error = None
         self._server_status = "connected"
         self._queue_log("[Mixput] Deskflow topology updated for an authenticated client.")
 
     def _apply_deskflow_server_error(self, message):
+        self._deskflow_error = message
         self._server_status = "error"
         self._queue_log(f"[Mixput] Deskflow server error: {message}")
         self._publish_state()
@@ -625,7 +629,9 @@ class ServerPreferences(tk.Frame):
         devices = self._session_devices or [
             {"id": "host", "name": socket.gethostname(), "index": 0}
         ]
-        if self.manager.server_running:
+        if self._deskflow_error:
+            status_text = "Deskflow error · open diagnostics"
+        elif self.manager.server_running:
             status_text = "Server active · this computer shares its keyboard and mouse"
         elif self.manager.client_running:
             status_text = "Client mode · Deskflow process launched"
