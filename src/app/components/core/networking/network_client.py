@@ -145,26 +145,6 @@ class NetworkClient:
             self.on_message(f"[Mixput] Could not transmit local input: {error}")
             return False
 
-    def request_control_transfer(self):
-        """Ask the authenticated session coordinator to switch input ownership."""
-        with self._lock:
-            if self._local_mode or not self._channel or self._ownership_epoch < 0:
-                return False
-            channel = self._channel
-            epoch = self._ownership_epoch
-        try:
-            sent = bool(channel.send({
-                "version": PROTOCOL_VERSION,
-                "kind": "control_transfer",
-                "ownership_epoch": epoch,
-            }))
-            if not sent:
-                self.on_message("[Mixput] The session closed before control transfer was sent.")
-            return sent
-        except (OSError, ProtocolError, ValueError) as error:
-            self.on_message(f"[Mixput] Could not request control transfer: {error}")
-            return False
-
     def _on_local_edge(self, side):
         if side not in ("left", "right"):
             return False
