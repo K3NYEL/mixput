@@ -180,7 +180,6 @@ class ServerPreferences(tk.Frame):
             manual_fields, relief=tk.FLAT, bg=c["bg_main"], fg=c["text_primary"],
             insertbackground=c["text_primary"], font=("Arial", 10),
         )
-        self.manual_host_entry.insert(0, "192.168.0.100")
         self.manual_host_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=7)
         self.manual_port_entry = tk.Entry(
             manual_fields, width=7, relief=tk.FLAT, bg=c["bg_main"],
@@ -594,8 +593,11 @@ class ServerPreferences(tk.Frame):
             )
             return False
         peer_name = peer.get("name", host) if peer else host
-        known_host_id = expected_host_id or (peer.get("id") if peer else None)
         saved = self.client.pairings.get_host(host, port)
+        known_host_id = (
+            expected_host_id or (peer.get("id") if peer else None)
+            or (saved.get("host_id") if saved else None)
+        )
         if saved and known_host_id and saved.get("host_id") != known_host_id:
             approved = messagebox.askyesno(
                 "Computer identity changed",
@@ -624,7 +626,7 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = True
         self._is_coordinator = False
         self._client_status = "connecting"
-        if not self.client.connect(host, port, expected_host_id=expected_host_id or (peer.get("id") if peer else None)):
+        if not self.client.connect(host, port, expected_host_id=known_host_id):
             self._sharing_enabled = False
             self._client_status = "disconnected"
             return False
