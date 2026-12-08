@@ -21,7 +21,7 @@ MAX_CHAT_LENGTH = 1000
 
 class NetworkClient:
     def __init__(self, on_message=None, on_status=None, on_chat=None, on_session=None,
-                 on_barrier_metadata=None, input_backend=None, pairing_store=None):
+                 input_backend=None, pairing_store=None, on_barrier_metadata=None):
         self.on_message = on_message or (lambda message: None)
         self.on_status = on_status or (lambda status: None)
         self.on_chat = on_chat or (lambda message: None)
