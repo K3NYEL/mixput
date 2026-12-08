@@ -218,6 +218,8 @@ class ServerPreferences(tk.Frame):
                     self._start_deskflow_client(payload)
                 elif event == "discovered_devices":
                     self._apply_discovered_devices(payload)
+                elif event == "deskflow_server_error":
+                    self._apply_deskflow_server_error(payload)
         except tk.TclError:
             return
         if self.winfo_exists():
@@ -354,12 +356,26 @@ class ServerPreferences(tk.Frame):
         names = self._authorized_deskflow_names(client_id)
         if self.manager.server_running and names == self._deskflow_server_screens:
             return
-        self.manager.start_server(names, local_computer=self.host_screen)
+        try:
+            self.manager.start_server(names, local_computer=self.host_screen)
+        except (DeskflowError, OSError, ValueError) as error:
+            self._ui_events.put(("deskflow_server_error", str(error)))
+            raise
         self._deskflow_server_screens = names
+        self._server_status = "connected"
         self._queue_log("[Mixput] Deskflow topology updated for an authenticated client.")
+
+    def _apply_deskflow_server_error(self, message):
+        self._server_status = "error"
+        self._queue_log(f"[Mixput] Deskflow server error: {message}")
+        self._publish_state()
 
     def _start_deskflow_server(self):
         computer_names = self._authorized_deskflow_names()
+        if len(computer_names) < 2:
+            self.manager.stop()
+            self._deskflow_server_screens = ()
+            return
         if self.manager.server_running and computer_names == self._deskflow_server_screens:
             return
         try:
