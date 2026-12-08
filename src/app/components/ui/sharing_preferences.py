@@ -394,7 +394,7 @@ class ServerPreferences(tk.Frame):
             local_name = computer_name_for_token(saved["token"])
             self.manager.start_client(host, local_name, fingerprint)
             self._deskflow_client_endpoint = endpoint
-            self._queue_log(f"[Mixput] Deskflow client process started for {host}.")
+            self._queue_log(f"[Mixput] Deskflow client process launched for {host}.")
         except (DeskflowError, OSError, ValueError) as error:
             self._client_status = "error"
             self._queue_log(f"[Mixput] Deskflow client error: {error}")
@@ -419,7 +419,7 @@ class ServerPreferences(tk.Frame):
             )
             return False
         try:
-            fingerprint = self.manager.start_server([self.host_screen], local_computer=self.host_screen)
+            fingerprint = self.manager.ensure_certificate()
             self.server.set_deskflow_fingerprint(fingerprint)
         except (DeskflowError, OSError, ValueError) as error:
             messagebox.showerror("Deskflow setup failed", str(error), parent=self)
@@ -429,7 +429,7 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = True
         self._is_coordinator = True
         self._server_status = "listening"
-        self._deskflow_server_screens = (self.host_screen,)
+        self._deskflow_server_screens = ()
         if not self.server.start("0.0.0.0", 8080):
             self._sharing_enabled = False
             self._is_coordinator = False
@@ -615,13 +615,13 @@ class ServerPreferences(tk.Frame):
         if self.manager.server_running:
             status_text = "Server active · this computer shares its keyboard and mouse"
         elif self.manager.client_running:
-            status_text = "Client mode · Deskflow process running"
+            status_text = "Client mode · Deskflow process launched"
         elif self._client_status == "connecting":
             status_text = "Connecting to the selected Mixput server…"
         elif self._server_status == "error" or self._client_status == "error":
             status_text = "Connection error · open diagnostics"
         elif self._sharing_enabled and self._role == "server":
-            status_text = "Server active · waiting for clients"
+            status_text = "Mixput server active · waiting for clients"
         elif self._sharing_enabled and self._role == "client":
             status_text = "Client active · waiting for Deskflow metadata"
         else:
