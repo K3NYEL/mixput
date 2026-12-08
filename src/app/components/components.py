@@ -1,4 +1,3 @@
-import socket
 import sys
 import threading
 import tkinter as tk
@@ -8,7 +7,6 @@ from PIL import Image, ImageTk
 
 from app.components import theme
 from .ui.mixput_frame import create_mixput_frame
-from .core.networking.device_discovery import DeviceDiscovery
 from .core.updates.updater import (
     obtain_version,
     check_for_update,
@@ -25,8 +23,7 @@ class App(tk.Canvas):
     NAV_ITEMS = (
         ("home", "Home"),
         ("server", "Sharing"),
-        ("server_logs", "Server Logs"),
-        ("chat", "Chat"),
+        ("server_logs", "Activity Logs"),
         ("settings", "Settings"),
     )
 
@@ -41,15 +38,10 @@ class App(tk.Canvas):
         self._pages = {}
         self._nav_buttons = {}
         self.current_page = "home"
-        self.discovered_devices = []
-        self.discovery = DeviceDiscovery(on_devices=self._queue_discovered_devices)
-
         self._build_shell()
         self._build_pages()
         panel = self.connection_panel.server_preferences
-        panel.on_sharing_changed = self._set_discovery_sharing
-        self.discovery.start()
-        # Mixput discovery runs continuously; the user explicitly selects server or client mode.
+        panel.on_activity = self._queue_server_log
         self.show_page("home")
         self.after(1500, self.check_for_updates)
         self.after(1800, self._show_update_diagnostics)
@@ -180,132 +172,30 @@ class App(tk.Canvas):
     def _build_pages(self):
         c = self.CURRENT_THEME
         home = self._page("home")
-        self._heading(home, "Home", "Live overview of your Mixput sharing session.")
-        self.home_status_card = self._card(home, "Session status", "Server stopped · No remote devices connected")
-        self.home_status_card.pack(fill=tk.X, pady=(0, 10))
-        self.home_status_value = self.home_status_card.winfo_children()[1]
-        overview = tk.Frame(home, bg=c["bg_main"])
-        overview.pack(fill=tk.X)
-        self.home_target_card = self._card(overview, "Connection role", "Choose Server or Client")
-        self.home_target_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
-        self.home_target_value = self.home_target_card.winfo_children()[1]
-        self.home_count_card = self._card(overview, "Connected devices", "1 / 4 devices")
-        self.home_count_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(5, 0))
-        self.home_count_value = self.home_count_card.winfo_children()[1]
-        self.home_devices_card = self._card(home, "Connected computers", "This computer → waiting for connected laptops")
-        self.home_devices_card.pack(fill=tk.X, pady=(10, 10))
-        self.home_devices_value = self.home_devices_card.winfo_children()[1]
+        self._heading(home, "Home", "Mixput is a lightweight launcher for Deskflow.")
+        self._card(home, "Sharing engine", "Deskflow manages discovery, connections, pairing, authentication, ports, screen layout and keyboard/mouse sharing.").pack(fill=tk.X, pady=(0, 10))
+        self._card(home, "Mixput role", "Open Deskflow, manage the process started by Mixput, and access Mixput diagnostics.").pack(fill=tk.X, pady=(0, 10))
         activity = tk.Frame(home, bg=c["bg_secondary"], highlightbackground=c["border"], highlightthickness=1)
         activity.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
-        tk.Label(activity, text="Recent activity", font=("Arial", 11, "bold"),
-                 bg=c["bg_secondary"], fg=c["text_primary"]).pack(anchor=tk.W, padx=14, pady=(12, 5))
-        self.home_activity = tk.Text(activity, height=5, state=tk.DISABLED, wrap=tk.WORD,
-                                     relief=tk.FLAT, bg=c["bg_main"], fg=c["text_secondary"],
-                                     font=("Consolas", 8), padx=9, pady=7)
+        tk.Label(activity, text="Recent activity", font=("Arial", 11, "bold"), bg=c["bg_secondary"], fg=c["text_primary"]).pack(anchor=tk.W, padx=14, pady=(12, 5))
+        self.home_activity = tk.Text(activity, height=5, state=tk.DISABLED, wrap=tk.WORD, relief=tk.FLAT, bg=c["bg_main"], fg=c["text_secondary"], font=("Consolas", 8), padx=9, pady=7)
         self.home_activity.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
         server = self._page("server")
-        self._heading(
-            server, "Sharing",
-            "Choose whether this computer is the Deskflow server or a client, then connect to a discovered computer.",
-        )
-        self.connection_panel = create_mixput_frame(server, discovery=self.discovery)
-        panel = self.connection_panel.server_preferences
-        panel.on_state_changed = self._queue_dashboard_state
-        panel.on_activity = self._queue_server_log
-        panel.on_chat_message = self._queue_chat_message
-        self._queue_dashboard_state({"devices": panel.server.connected_devices, "owner": "host",
-                                     "server_status": "stopped", "client_status": "disconnected",
-                                     "port": 8080, "local_ip": panel.local_ip})
-
-        server_logs = self._page("server_logs")
-        self._heading(server_logs, "Server Logs", "Live events from the local Mixput server and connected devices.")
-        logs_frame = tk.Frame(server_logs, bg=c["bg_secondary"],
-                              highlightbackground=c["border"], highlightthickness=1)
+        self._heading(server, "Deskflow", "Open Deskflow to configure and manage your sharing session.")
+        self.connection_panel = create_mixput_frame(server)
+        self.connection_panel.server_preferences.on_activity = self._queue_server_log
+        logs = self._page("server_logs")
+        self._heading(logs, "Activity Logs", "Events generated by Mixput itself.")
+        logs_frame = tk.Frame(logs, bg=c["bg_secondary"], highlightbackground=c["border"], highlightthickness=1)
         logs_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
-        self.server_log_view = tk.Text(
-            logs_frame, wrap=tk.WORD, state=tk.DISABLED, relief=tk.FLAT,
-            bg=c["bg_main"], fg=c["text_secondary"], font=("Consolas", 9),
-            padx=12, pady=10,
-        )
+        self.server_log_view = tk.Text(logs_frame, wrap=tk.WORD, state=tk.DISABLED, relief=tk.FLAT, bg=c["bg_main"], fg=c["text_secondary"], font=("Consolas", 9), padx=12, pady=10)
         self.server_log_view.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
-
-        chat = self._page("chat")
-        self._heading(chat, "Group chat", "Messages shared with every device in this Mixput session.")
-        chat_frame = tk.Frame(chat, bg=c["bg_secondary"], highlightbackground=c["border"], highlightthickness=1)
-        chat_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
-        self.chat_history = tk.Text(chat_frame, state=tk.DISABLED, wrap=tk.WORD, relief=tk.FLAT,
-                                    bg=c["bg_main"], fg=c["text_primary"], font=("Arial", 10),
-                                    padx=12, pady=10)
-        self.chat_history.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-        composer = tk.Frame(chat, bg=c["bg_main"])
-        composer.pack(fill=tk.X)
-        self.chat_entry = tk.Entry(composer, relief=tk.FLAT, bg=c["bg_secondary"],
-                                   fg=c["text_primary"], insertbackground=c["text_primary"], font=("Arial", 10))
-        self.chat_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=9, padx=(0, 8))
-        self.chat_entry.bind("<Return>", lambda _event: self._send_chat_message())
-        self.chat_send_button = tk.Button(composer, text="Send", command=self._send_chat_message,
-                                          relief=tk.FLAT, cursor="hand2", padx=18, pady=8,
-                                          bg=c["border"], fg=c["text_primary"],
-                                          activebackground=c["border"], activeforeground=c["text_primary"])
-        self.chat_send_button.pack(side=tk.RIGHT)
-        panel.on_chat_message = self._queue_chat_message
-        for message in panel.chat_messages:
-            self._append_chat_message(message)
-
         settings = self._page("settings")
-        self._heading(
-            settings, "Settings",
-            "Manage the application appearance and software updates.",
-        )
-        self._card(
-            settings, "Appearance",
-            "Switch between the light and dark interface themes.",
-        ).pack(fill=tk.X, pady=(0, 8))
-        tk.Button(
-            settings, text="Toggle light / dark theme",
-            command=self.toggle_theme, relief=tk.FLAT, cursor="hand2",
-            padx=13, pady=9, bg=c["bg_secondary"], fg=c["text_primary"],
-            activebackground=c["border"], activeforeground=c["text_primary"],
-        ).pack(anchor=tk.W, pady=(0, 16))
-        self._card(
-            settings, "Software updates",
-            f"Installed version: {self.current_version}. Check for a newer release.",
-        ).pack(fill=tk.X, pady=(0, 8))
-        tk.Button(
-            settings, text="Check for updates",
-            command=lambda: self.check_for_updates(manual=True),
-            relief=tk.FLAT, cursor="hand2", padx=13, pady=9,
-            bg=c["bg_secondary"], fg=c["text_primary"],
-            activebackground=c["border"], activeforeground=c["text_primary"],
-        ).pack(anchor=tk.W)
-
-
-    def _queue_dashboard_state(self, state):
-        try:
-            self.after(0, self._apply_dashboard_state, state)
-        except tk.TclError:
-            pass
-
-    def _apply_dashboard_state(self, state):
-        devices = state.get("devices") or [{"id": "host", "name": socket.gethostname(), "index": 0}]
-        owner = state.get("owner", "host")
-        active = next((item.get("name", "Unknown device") for item in devices if item.get("id") == owner), "Unknown device")
-        server, client = state.get("server_status", "stopped"), state.get("client_status", "disconnected")
-        status = ("Server active" if server in ("listening", "connected", "pairing", "authenticating")
-                  else "Connected to host" if client == "connected"
-                  else "Server error" if server == "error" else "Server stopped")
-        self.home_status_value.configure(text=f"{status} · {len(devices)} device(s) in session")
-        self.home_target_value.configure(text=active)
-        self.home_count_value.configure(text=f"{len(devices)} / 4 devices")
-        row = "  →  ".join(item.get("name", "Device") for item in sorted(devices, key=lambda item: item.get("index", 0)))
-        self.home_devices_value.configure(text=row)
-
-    def _queue_dashboard_activity(self, message):
-        try:
-            self.after(0, self._append_dashboard_activity, message)
-        except tk.TclError:
-            pass
-
+        self._heading(settings, "Settings", "Manage the application appearance and software updates.")
+        self._card(settings, "Appearance", "Switch between the light and dark interface themes.").pack(fill=tk.X, pady=(0, 8))
+        tk.Button(settings, text="Toggle light / dark theme", command=self.toggle_theme, relief=tk.FLAT, cursor="hand2", padx=13, pady=9, bg=c["bg_secondary"], fg=c["text_primary"], activebackground=c["border"], activeforeground=c["text_primary"]).pack(anchor=tk.W, pady=(0, 16))
+        self._card(settings, "Software updates", f"Installed version: {self.current_version}. Check for a newer release.").pack(fill=tk.X, pady=(0, 8))
+        tk.Button(settings, text="Check for updates", command=lambda: self.check_for_updates(manual=True), relief=tk.FLAT, cursor="hand2", padx=13, pady=9, bg=c["bg_secondary"], fg=c["text_primary"], activebackground=c["border"], activeforeground=c["text_primary"]).pack(anchor=tk.W)
     def _queue_server_log(self, message):
         try:
             self.after(0, self._append_server_log, str(message))
@@ -336,46 +226,6 @@ class App(tk.Canvas):
             self.home_activity.configure(state=tk.DISABLED)
         except tk.TclError:
             pass
-
-    def _queue_chat_message(self, message):
-        try:
-            self.after(0, self._append_chat_message, message)
-        except tk.TclError:
-            pass
-
-    def _append_chat_message(self, message):
-        try:
-            sender, text = str(message.get("sender", "Device"))[:64], str(message.get("text", ""))[:1000]
-            self.chat_history.configure(state=tk.NORMAL)
-            self.chat_history.insert(tk.END, f"{sender}: {text}\n")
-            self.chat_history.see(tk.END)
-            self.chat_history.configure(state=tk.DISABLED)
-        except (tk.TclError, AttributeError):
-            pass
-
-    def _send_chat_message(self):
-        text = self.chat_entry.get().strip()
-        if not text:
-            return
-        if self.connection_panel.server_preferences.send_chat_message(text):
-            self.chat_entry.delete(0, tk.END)
-        else:
-            messagebox.showinfo("Mixput chat", "Connect to a Mixput session before sending messages.", parent=self)
-
-    def _queue_discovered_devices(self, devices):
-        try:
-            self.after(0, self._apply_discovered_devices, devices)
-        except tk.TclError:
-            pass
-
-    def _apply_discovered_devices(self, devices):
-        panel = getattr(getattr(self, "connection_panel", None), "server_preferences", None)
-        if panel is not None:
-            panel._apply_discovered_devices(devices)
-        self.discovered_devices = list(devices or [])
-
-    def _set_discovery_sharing(self, sharing, port):
-        self.discovery.set_endpoint(tcp_port=port, sharing=sharing)
 
     def show_page(self, page_id):
         if page_id not in self._pages:
@@ -419,9 +269,7 @@ class App(tk.Canvas):
                 activeforeground=c["text_primary"],
             )
         if hasattr(self, "connection_panel"):
-            panel = getattr(self.connection_panel, "server_preferences", None)
-            if panel is not None:
-                panel.apply_theme(c)
+            self.connection_panel.server_preferences.apply_theme(c)
 
     def _recolor_tree(self, parent, colors):
         surface_frames = {
@@ -470,8 +318,6 @@ class App(tk.Canvas):
         if getattr(self, "_shutdown", False):
             return
         self._shutdown = True
-        if hasattr(self, "discovery"):
-            self.discovery.stop()
         panel = getattr(self, "connection_panel", None)
         preferences = getattr(panel, "server_preferences", None)
         if preferences is not None:
