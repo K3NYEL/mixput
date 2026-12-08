@@ -296,6 +296,9 @@ class ServerPreferences(tk.Frame):
     def _pause_for_unapproved_coordinator(self):
         if self.client.running or (self.client._thread and self.client._thread.is_alive()):
             self.client.disconnect()
+        with self._auto_lock:
+            self._auto_peer_id = None
+            self._auto_endpoint = None
         self.manager.shutdown()
         self._barrier_client_endpoint = None
         self._barrier_server_screens = ()
