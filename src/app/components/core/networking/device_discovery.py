@@ -8,7 +8,7 @@ import time
 
 import psutil
 
-from app.components.core.pairing_store import PairingStore
+from app.components.core.pairing.pairing_store import PairingStore
 
 DISCOVERY_PORT = 45821
 DISCOVERY_INTERVAL = 2.0
