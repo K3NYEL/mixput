@@ -1,6 +1,6 @@
 # Mixput
 
-Mixput is a cross-platform software KVM for sharing one keyboard and mouse across up to **four computers** on the same trusted local network. It uses [Barrier](https://github.com/debauchee/barrier) as the keyboard/mouse engine and keeps Mixput's interface, device discovery, encrypted pairing, authorization, and session coordination.
+Mixput is a cross-platform software KVM for sharing one keyboard and mouse across up to **four computers** on the same trusted local network. It uses [Deskflow](https://github.com/deskflow/deskflow) as the keyboard/mouse engine and keeps Mixput's interface, device discovery, encrypted pairing, authorization, and session coordination.
 
 ## Architecture
 
@@ -8,27 +8,22 @@ See [the architecture guide](docs/ARCHITECTURE.md) for module responsibilities, 
 
 ## How sharing works
 
-1. Install Barrier on every computer that will participate.
-2. Open Mixput on each computer. When Barrier is detected, sharing starts automatically.
-3. Mixput discovers the other computers on the LAN and elects one session coordinator automatically.
-4. Both sides confirm a first-time connection: the joining computer approves the coordinator, and the coordinator approves the joining computer. Approved devices are remembered until access is revoked.
-5. Mixput starts Barrier's server and clients in the background. Move the pointer across the screen edge to switch computers.
+1. Install Deskflow 1.27.0 or newer on every computer that will participate.
+2. Open Mixput and choose the role for this computer on the Sharing page.
+3. On the computer whose keyboard and mouse will be shared, choose Server and click Start server.
+4. On each other computer, choose Client, select the server from the discovered list, and click Connect as client.
+5. Both sides approve a first-time Mixput pairing. Mixput then exchanges the Deskflow TLS fingerprints over the authenticated pairing channel.
+6. Move the pointer across the configured screen edge to switch computers. Deskflow handles mouse, keyboard, and screen switching.
 
-Use **Stop sharing** on the Server page whenever you want to leave the session. If Barrier was installed after Mixput was opened, select **Start sharing** there.
+Only one role can be active on a computer at a time. Stop the current session before changing between Server and Client. A session supports one server and up to three clients.
 
-There is no manual host selection, IP entry, or per-device Barrier configuration in the normal workflow. The coordinator is selected deterministically from the discovered Mixput identities. A session supports one coordinator and up to three other computers.
+Mixput continues to manage discovery, pairing, authorization, revocation, and group chat. Deskflow handles keyboard and mouse transport. Each approved client gets a private Deskflow computer name derived from its paired session secret; that name is not included in LAN discovery messages.
 
-The existing Mixput encrypted session remains responsible for pairing and group chat. Barrier handles keyboard/mouse sharing. Each approved client gets a private Barrier screen identifier derived from its paired session secret; that identifier is not included in LAN discovery messages.
+## Deskflow dependency
 
-## Barrier dependency
+Deskflow is a separate system dependency and is not bundled inside Mixput. Install Deskflow 1.27.0 or newer on every participating computer and make sure deskflow-core is available in the system PATH or a standard installation directory. Mixput launches the same deskflow-core executable in either server or client mode.
 
-Barrier is a separate system dependency and is **not bundled** inside Mixput. Install Barrier on every participating computer and make sure its command-line programs, `barriers` and `barrierc`, are available. Mixput looks for the standard installation locations and the system PATH.
-
-- Windows: install Barrier using the official project distribution.
-- Linux: install the Barrier package provided by your distribution.
-- OpenSSL is also required to create the local Barrier TLS certificate. Mixput checks PATH and the standard Windows Barrier installation directory.
-
-Barrier is licensed under GPL-2.0. Keeping it as a separately installed dependency avoids copying its binaries or source into Mixput's application packages. See the [Barrier repository](https://github.com/debauchee/barrier) and its [license](https://github.com/debauchee/barrier/blob/master/LICENSE).
+Deskflow is licensed under GPL-2.0. Keeping it as a separately installed dependency avoids copying its binaries or source into Mixput's application packages. See the Deskflow repository and its license.
 
 ## Network and security
 
@@ -36,30 +31,30 @@ Mixput uses three local-network services:
 
 - UDP **45821** for device discovery. Announcements contain device metadata only.
 - TCP **8080** for Mixput's authenticated pairing, session coordination, and group chat.
-- TCP **24800** for Barrier keyboard/mouse transport.
+- TCP **24800** for Deskflow keyboard/mouse transport.
 
 Allow these ports through the firewall on the trusted private LAN. Do not expose them to the public internet.
 
-New devices require explicit approval. Pairing uses ephemeral X25519 key agreement, HKDF-SHA256, and AES-GCM to transfer a persistent session credential. The Barrier TLS certificate fingerprint is delivered only over that authenticated session. Client screen names are derived from the shared pairing secret, so a discovered device cannot join merely by copying a public device ID or hostname.
+New devices require explicit approval. Pairing uses ephemeral X25519 key agreement, HKDF-SHA256, and AES-GCM to transfer a persistent session credential. Deskflow TLS fingerprints are delivered only over that authenticated session and added to Deskflow's trusted peer lists only after Mixput pairing succeeds. Client computer names are derived from the shared pairing secret, so a discovered device cannot join merely by copying a public device ID or hostname.
 
 Barrier's clipboard sharing is disabled in the generated server configuration. Mixput's group chat continues to use the authenticated Mixput channel.
 
 ## Platform notes
 
 - Windows and Linux X11 are the primary supported targets.
-- Linux requires an active X11/Xorg desktop session for Barrier's input integration. Wayland-only sessions are not supported by this integration.
+- Linux X11/Xorg is the primary Mixput integration target. Deskflow also has platform-specific Wayland support, but that path is not covered by Mixput's current validation.
 - All computers must be on the same reachable LAN. Wi-Fi client isolation, guest networks, or firewall rules may block discovery or connections.
 - Mixput does not create a VPN or change operating-system network interfaces.
 
 ## Validation
 
-The automated tests cover Mixput's secure pairing/session code and the Barrier configuration builder, screen-name derivation, and certificate fingerprint handling. They do not replace end-to-end testing on physical Windows and Linux computers.
+The automated tests cover Mixput's secure pairing/session code and the Deskflow configuration builder, private computer-name derivation, and TLS fingerprint handling. They do not replace end-to-end testing on physical Windows and Linux computers.
 
 Before a release, test:
 - Windows to Windows, Linux X11 to Linux X11, and mixed Windows/Linux sessions.
 - Keyboard layouts, modifiers, function keys, mouse buttons, movement, and scrolling.
-- Pairing approval, saved reconnects, revocation, and coordinator changes.
-- Disconnect/reconnect, Barrier process shutdown, firewall restrictions, and different display sizes.
+- Pairing approval, saved reconnects, revocation, and server/client role changes.
+- Disconnect/reconnect, Deskflow process shutdown, firewall restrictions, and different display sizes.
 
 ## Automatic updates
 
