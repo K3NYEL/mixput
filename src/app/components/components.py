@@ -189,13 +189,13 @@ class App(tk.Canvas):
         self.home_status_value = self.home_status_card.winfo_children()[1]
         overview = tk.Frame(home, bg=c["bg_main"])
         overview.pack(fill=tk.X)
-        self.home_target_card = self._card(overview, "Active desktop", "This computer")
+        self.home_target_card = self._card(overview, "Session coordinator", "This computer")
         self.home_target_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
         self.home_target_value = self.home_target_card.winfo_children()[1]
         self.home_count_card = self._card(overview, "Connected devices", "1 / 4 devices")
         self.home_count_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(5, 0))
         self.home_count_value = self.home_count_card.winfo_children()[1]
-        self.home_devices_card = self._card(home, "Horizontal desktop row", "This computer → waiting for connected laptops")
+        self.home_devices_card = self._card(home, "Connected computers", "This computer → waiting for connected laptops")
         self.home_devices_card.pack(fill=tk.X, pady=(10, 10))
         self.home_devices_value = self.home_devices_card.winfo_children()[1]
         activity = tk.Frame(home, bg=c["bg_secondary"], highlightbackground=c["border"], highlightthickness=1)
