@@ -25,7 +25,7 @@ flowchart TD
 - **ServerPreferences** is currently both a Tk view and the session coordinator. It connects discovery, secure networking, pairing approvals, coordinator election, and the external input-engine lifecycle.
 - **DeviceDiscovery** announces device metadata over UDP and maintains the peer list.
 - **NetworkServer / NetworkClient** implement the authenticated Mixput control channel, pairing, membership, session metadata, and group chat.
-- **DeskflowManager** locates and supervises Deskflow 1.27+ processes, builds the computer layout, and manages TLS identities and peer trust.
+- **DeskflowManager** locates and supervises Deskflow 1.27+ processes, builds default screen links, and manages TLS identities and peer trust.
 
 ## Module boundaries
 
@@ -148,7 +148,7 @@ Infrastructure implements ports required by the application. Domain code must no
 | Pairing and authorization | Mixput |
 | Coordinator election and membership | Mixput |
 | Group chat | Mixput |
-| Input-engine lifecycle and configuration | Mixput application service |
+| Input-engine lifecycle | Mixput application service |
 | Mouse capture and movement | Deskflow |
 | Edge detection and screen switching | Deskflow |
 | Mouse buttons, scrolling, and keyboard transfer | Deskflow |
