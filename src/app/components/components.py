@@ -52,7 +52,7 @@ class App(tk.Canvas):
         panel = self.connection_panel.server_preferences
         panel.on_sharing_changed = self._set_discovery_sharing
         self.discovery.start()
-        # Discovery and Barrier sharing start automatically when the dependency is available.
+        # Mixput discovery runs continuously; the user explicitly selects server or client mode.
         self.show_page("home")
         self.after(1500, self.check_for_updates)
         self.after(1800, self._show_update_diagnostics)
@@ -189,7 +189,7 @@ class App(tk.Canvas):
         self.home_status_value = self.home_status_card.winfo_children()[1]
         overview = tk.Frame(home, bg=c["bg_main"])
         overview.pack(fill=tk.X)
-        self.home_target_card = self._card(overview, "Session coordinator", "This computer")
+        self.home_target_card = self._card(overview, "Connection role", "Choose Server or Client")
         self.home_target_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
         self.home_target_value = self.home_target_card.winfo_children()[1]
         self.home_count_card = self._card(overview, "Connected devices", "1 / 4 devices")
@@ -209,7 +209,7 @@ class App(tk.Canvas):
         server = self._page("server")
         self._heading(
             server, "Sharing",
-            "Mixput discovers nearby computers and manages the Barrier session automatically.",
+            "Choose whether this computer is the Deskflow server or a client, then connect to a discovered computer.",
         )
         self.connection_panel = create_mixput_frame(server, discovery=self.discovery)
         panel = self.connection_panel.server_preferences
