@@ -211,7 +211,7 @@ class App(tk.Canvas):
             server, "Sharing",
             "Mixput discovers nearby computers and manages the Barrier session automatically.",
         )
-        self.connection_panel = create_mixput_frame(server)
+        self.connection_panel = create_mixput_frame(server, discovery=self.discovery)
         panel = self.connection_panel.server_preferences
         panel.on_state_changed = self._queue_dashboard_state
         panel.on_activity = self._queue_server_log
