@@ -25,7 +25,6 @@ class App(tk.Canvas):
         ("home", "Home"),
         ("server", "Sharing"),
         ("server_logs", "Server Logs"),
-        ("chat", "Chat"),
         ("settings", "Settings"),
     )
 
@@ -258,6 +257,10 @@ class App(tk.Canvas):
         if panel is not None:
             panel._apply_discovered_devices(devices)
         self.discovered_devices = list(devices or [])
+        if hasattr(self, "home_count_value"):
+            self.home_count_value.configure(text=f"{len(self.discovered_devices)} found")
+            names = " · ".join(item.get("name", "Computer") for item in self.discovered_devices)
+            self.home_devices_value.configure(text=names or "No nearby Mixput computers found yet.")
         if hasattr(self, "home_count_value"):
             self.home_count_value.configure(text=f"{len(self.discovered_devices)} found")
             names = " · ".join(item.get("name", "Computer") for item in self.discovered_devices)
