@@ -1,9 +1,3 @@
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-
-if (($userPath -split ';') -notcontains $opensslPath) {
-    [Environment]::SetEnvironmentVariable(
-        "Path",
-        "$userPath;$opensslPath",
-        "User"
-    )
-}
+Get-ChildItem "C:\Program Files\OpenSSL-Win64" -Recurse -File |
+Where-Object { $_.Extension -in ".cfg", ".cnf" } |
+Select-Object -ExpandProperty FullName
