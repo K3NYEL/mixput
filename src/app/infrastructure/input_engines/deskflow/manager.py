@@ -1,6 +1,7 @@
 """Deskflow 1.27+ process integration for Mixput keyboard/mouse sharing."""
 from __future__ import annotations
 
+import configparser
 import os
 import platform
 import re
@@ -20,6 +21,7 @@ from cryptography.x509.oid import NameOID
 
 DESKFLOW_PORT = 24800
 MIN_DESKFLOW_VERSION = (1, 27, 0)
+FLATPAK_APP_ID = "org.deskflow.deskflow"
 _MAX_COMPUTERS = 4
 _NAME = re.compile(r"[^a-zA-Z0-9_.-]+")
 
@@ -63,8 +65,11 @@ def computer_name_for_token(token: str) -> str:
     return "m_" + hashlib.sha256(encoded).hexdigest()[:24]
 
 
-def build_server_config(computer_names: Iterable[str]) -> str:
-    """Create a horizontal topology using Deskflow's current links/options format."""
+def build_server_config(
+    computer_names: Iterable[str],
+    screen_layout: dict[str, tuple[int, int]] | None = None,
+) -> str:
+    """Export Deskflow's saved screen-grid positions to its native links format."""
     names = [normalize_computer_name(name) for name in computer_names]
     if not names:
         raise ValueError("At least one computer is required.")
@@ -73,16 +78,35 @@ def build_server_config(computer_names: Iterable[str]) -> str:
     if len(set(names)) != len(names):
         raise ValueError("Each computer must have a unique Deskflow name.")
 
+    positions = {
+        normalize_computer_name(name): (int(position[0]), int(position[1]))
+        for name, position in (screen_layout or {}).items()
+    }
+    if not all(name in positions for name in names):
+        positions = {name: (index, 0) for index, name in enumerate(names)}
+
+    directions = {
+        "left": (-1, 0), "right": (1, 0),
+        "up": (0, -1), "down": (0, 1),
+    }
     lines = ["section: links"]
-    for index, name in enumerate(names):
+    for name in names:
+        x, y = positions[name]
         lines.append(f"    {name}:")
-        if index:
-            lines.append(f"        left = {names[index - 1]}")
-        if index < len(names) - 1:
-            lines.append(f"        right = {names[index + 1]}")
+        for direction, (dx, dy) in directions.items():
+            candidates = []
+            for other in names:
+                if other == name:
+                    continue
+                ox, oy = positions[other]
+                if dx and oy == y and (ox - x) * dx > 0:
+                    candidates.append((abs(ox - x), other))
+                elif dy and ox == x and (oy - y) * dy > 0:
+                    candidates.append((abs(oy - y), other))
+            if candidates:
+                lines.append(f"        {direction} = {min(candidates)[1]}")
     lines.extend(["end", ""])
     return "\n".join(lines)
-
 
 def _safe_path(path: Path) -> str:
     return str(path.resolve()).replace("\\", "/")
@@ -92,6 +116,7 @@ class DeskflowManager:
     """Own exactly one Deskflow core process in either server or client mode."""
 
     def __init__(self, profile_dir: str | Path | None = None, logger=None):
+        self._custom_profile_dir = profile_dir is not None
         self.profile_dir = Path(profile_dir) if profile_dir else _config_directory()
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logger or (lambda _message: None)
@@ -100,6 +125,139 @@ class DeskflowManager:
         self._role: str | None = None
         self._log_stream = None
         self._binary: str | None = None
+        self._command_prefix: list[str] | None = None
+
+    def _flatpak_launcher(self) -> str | None:
+        flatpak = shutil.which("flatpak")
+        if not flatpak:
+            return None
+        try:
+            result = subprocess.run(
+                [flatpak, "info", FLATPAK_APP_ID],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return flatpak if result.returncode == 0 else None
+
+    def _deskflow_settings_path(self) -> Path:
+        if self._custom_profile_dir:
+            return self.profile_dir / "Deskflow.conf"
+        if os.name == "nt":
+            roots = (
+                Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow" / "settings",
+                Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow" / "settings",
+                Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming")) / "Deskflow",
+            )
+            candidates = [root / "Deskflow.conf" for root in roots]
+        elif platform.system() == "Darwin":
+            candidates = [Path.home() / "Library" / "Deskflow" / "Deskflow.conf"]
+        else:
+            config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+            candidates = [
+                Path.home() / ".var" / "app" / FLATPAK_APP_ID / "config" / "Deskflow" / "Deskflow.conf",
+                config_home / "Deskflow" / "Deskflow.conf",
+                Path("/etc/Deskflow/Deskflow.conf"),
+            ]
+        return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
+
+    def _read_screen_layout(self) -> dict[str, tuple[int, int]]:
+        path = self._deskflow_settings_path()
+        if not path.is_file():
+            return {}
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str
+        try:
+            parser.read(path, encoding="utf-8")
+            section = parser["internalConfig"]
+            columns = max(1, section.getint("numColumns", fallback=5))
+            size = section.getint(r"screens\size", fallback=columns * 3)
+            layout = {}
+            for index in range(1, min(size, 100) + 1):
+                name = section.get(rf"screens\{index}\name", "").strip()
+                if name and name.lower() != "null":
+                    layout[name] = ((index - 1) % columns, (index - 1) // columns)
+            return layout
+        except (OSError, configparser.Error, KeyError, ValueError):
+            return {}
+
+    def _ensure_layout_screens(self, computer_names: Iterable[str]) -> Path:
+        names = [normalize_computer_name(name) for name in computer_names]
+        path = self._deskflow_settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str
+        if path.is_file():
+            try:
+                parser.read(path, encoding="utf-8")
+            except (OSError, configparser.Error):
+                parser = configparser.ConfigParser(interpolation=None, strict=False)
+                parser.optionxform = str
+        if not parser.has_section("internalConfig"):
+            parser.add_section("internalConfig")
+        section = parser["internalConfig"]
+        columns = max(1, section.getint("numColumns", fallback=5))
+        rows = max(1, section.getint("numRows", fallback=3))
+        size = max(15, columns * rows, section.getint(r"screens\size", fallback=0))
+        occupied = set()
+        for index in range(1, min(size, 100) + 1):
+            current = section.get(rf"screens\{index}\name", "").strip()
+            if current:
+                occupied.add(current)
+        next_slot = 1
+        for name in names:
+            if name in occupied:
+                continue
+            while next_slot <= size and section.get(rf"screens\{next_slot}\name", "").strip():
+                next_slot += 1
+            if next_slot > size:
+                size = next_slot
+            section[rf"screens\{next_slot}\name"] = name
+            occupied.add(name)
+            next_slot += 1
+        section["numColumns"] = str(columns)
+        section["numRows"] = str(max(rows, (size + columns - 1) // columns))
+        section[r"screens\size"] = str(size)
+        for name in names:
+            computer_section = f"computer_{name}"
+            if not parser.has_section(computer_section):
+                parser.add_section(computer_section)
+            parser[computer_section]["name"] = name
+        with path.open("w", encoding="utf-8") as stream:
+            parser.write(stream)
+        return path
+
+    def open_layout_editor(self, computer_names: Iterable[str]) -> bool:
+        """Open Deskflow's native GUI after registering Mixput's screen identities."""
+        settings_path = self._ensure_layout_screens(computer_names)
+        flatpak = self._flatpak_launcher()
+        if flatpak:
+            command = [flatpak, "run", FLATPAK_APP_ID]
+        else:
+            candidates = []
+            if self._binary:
+                core = Path(self._binary)
+                candidates.extend([core.with_name("deskflow.exe"), core.with_name("deskflow")])
+            located = shutil.which("deskflow")
+            if located:
+                candidates.append(Path(located))
+            if os.name == "nt":
+                candidates.extend([
+                    Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow" / "deskflow.exe",
+                    Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow" / "deskflow.exe",
+                ])
+            elif platform.system() == "Darwin":
+                candidates.append(Path("/Applications/Deskflow.app/Contents/MacOS/deskflow"))
+            gui = next((candidate for candidate in candidates if candidate.is_file()), None)
+            if gui is None:
+                raise DeskflowError("Deskflow's graphical application was not found.")
+            command = [str(gui)]
+        subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, cwd=str(settings_path.parent),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return True
 
     @staticmethod
     def _binary_candidates() -> list[Path]:
@@ -123,22 +281,35 @@ class DeskflowManager:
 
     def availability(self) -> tuple[bool, str]:
         binary = self.find_binary()
-        if not binary:
-            return False, "Deskflow 1.27.0 or newer is not installed, or deskflow-core is not in PATH."
+        command_prefix = [binary] if binary else None
+        if not command_prefix:
+            flatpak = self._flatpak_launcher()
+            if flatpak:
+                command_prefix = [
+                    flatpak, "run", f"--filesystem={_safe_path(self.profile_dir)}:rw",
+                    "--command=deskflow-core", FLATPAK_APP_ID,
+                ]
+        if not command_prefix:
+            return False, (
+                "Deskflow 1.27.0 or newer was not found. Install deskflow-core "
+                "or the org.deskflow.deskflow Flatpak."
+            )
         try:
             result = subprocess.run(
-                [binary, "--version"], capture_output=True, text=True, timeout=8, check=False
+                [*command_prefix, "--version"],
+                capture_output=True, text=True, timeout=8, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             return False, f"Could not run deskflow-core: {error}"
         output = (result.stdout or "") + "\n" + (result.stderr or "")
         match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
-        if not match:
+        if result.returncode != 0 or not match:
             return False, "Could not determine the installed Deskflow version."
         version = tuple(int(part) for part in match.groups())
         if version < MIN_DESKFLOW_VERSION:
             return False, "Mixput requires Deskflow 1.27.0 or newer."
-        self._binary = binary
+        self._command_prefix = command_prefix
+        self._binary = command_prefix[0]
         return True, f"Deskflow {'.'.join(map(str, version))} is ready"
 
     def ensure_certificate(self) -> str:
@@ -236,7 +407,10 @@ class DeskflowManager:
             if len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
                 raise ValueError("Invalid Deskflow computer topology.")
             config_path = self.profile_dir / "server-links.conf"
-            config_path.write_text(build_server_config(names), encoding="utf-8")
+            self._ensure_layout_screens(names)
+            config_path.write_text(
+                build_server_config(names, self._read_screen_layout()), encoding="utf-8"
+            )
             lines.extend([
                 "[server]",
                 "externalConfig=true",
@@ -295,7 +469,7 @@ class DeskflowManager:
                 raise DeskflowError(reason)
             fingerprint = self.ensure_certificate()
             settings = self._write_settings("server", local_computer, computer_names)
-            self._start("server", [self._binary, "server", "-s", str(settings)])
+            self._start("server", [*self._command_prefix, "server", "-s", str(settings)])
             return fingerprint
 
     def start_client(
@@ -311,7 +485,7 @@ class DeskflowManager:
                 "client", local_computer, remote_host=server_address
             )
             self._start(
-                "client", [self._binary, "client", server_address, "-s", str(settings)]
+                "client", [*self._command_prefix, "client", server_address, "-s", str(settings)]
             )
             return fingerprint
 
