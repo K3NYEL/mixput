@@ -8,8 +8,6 @@ from PIL import Image, ImageTk
 
 from app.components import theme
 from .ui.mixput_frame import create_mixput_frame
-from .core.devices.device_info import get_device_architecture
-from .core.networking.network import get_active_network_info
 from .core.networking.device_discovery import DeviceDiscovery
 from .core.updates.updater import (
     obtain_version,
@@ -29,7 +27,6 @@ class App(tk.Canvas):
         ("server", "Sharing"),
         ("server_logs", "Server Logs"),
         ("chat", "Chat"),
-        ("devices", "Devices"),
         ("settings", "Settings"),
     )
 
@@ -255,110 +252,6 @@ class App(tk.Canvas):
         for message in panel.chat_messages:
             self._append_chat_message(message)
 
-        devices = self._page("devices")
-        devices_scrollbar = ttk.Scrollbar(devices, orient="vertical")
-        devices_canvas = tk.Canvas(
-            devices, bg=c["bg_main"], highlightthickness=0,
-            yscrollcommand=devices_scrollbar.set,
-        )
-        devices_scrollbar.configure(command=devices_canvas.yview)
-        devices_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        devices_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        devices_content = tk.Frame(devices_canvas, bg=c["bg_main"])
-        devices_window = devices_canvas.create_window(
-            (0, 0), window=devices_content, anchor="nw"
-        )
-        devices_content.bind(
-            "<Configure>",
-            lambda _event: devices_canvas.configure(
-                scrollregion=devices_canvas.bbox("all")
-            ),
-        )
-        devices_canvas.bind(
-            "<Configure>",
-            lambda event: devices_canvas.itemconfigure(
-                devices_window, width=event.width
-            ),
-        )
-
-        def scroll_devices(event):
-            if self.current_page != "devices":
-                return
-            if getattr(event, "num", None) == 4:
-                devices_canvas.yview_scroll(-3, "units")
-            elif getattr(event, "num", None) == 5:
-                devices_canvas.yview_scroll(3, "units")
-            elif getattr(event, "delta", 0):
-                devices_canvas.yview_scroll(
-                    -int(event.delta / 120) or (-1 if event.delta > 0 else 1),
-                    "units",
-                )
-
-        devices_canvas.bind_all("<MouseWheel>", scroll_devices)
-        devices_canvas.bind_all("<Button-4>", scroll_devices)
-        devices_canvas.bind_all("<Button-5>", scroll_devices)
-        self._heading(
-            devices_content, "Devices & network",
-            "Network and system information for this computer.",
-        )
-        interface, ip_address = get_active_network_info()
-        details = (
-            ("Computer name", socket.gethostname()),
-            ("Local IP address", ip_address),
-            ("Network interface", interface),
-            ("Platform / architecture", get_device_architecture()),
-        )
-        for label, value in details:
-            row = tk.Frame(
-                devices_content, bg=c["bg_secondary"],
-                highlightbackground=c["border"], highlightthickness=1,
-            )
-            row.pack(fill=tk.X, pady=4)
-            tk.Label(
-                row, text=label, font=("Arial", 9),
-                bg=c["bg_secondary"], fg=c["text_secondary"],
-            ).pack(anchor=tk.W, padx=13, pady=(9, 1))
-            tk.Label(
-                row, text=value, font=("Arial", 11, "bold"),
-                bg=c["bg_secondary"], fg=c["text_primary"],
-            ).pack(anchor=tk.W, padx=13, pady=(0, 9))
-
-        discovered = tk.Frame(devices_content, bg=c["bg_main"])
-        discovered.pack(fill=tk.BOTH, expand=True, pady=(16, 0))
-        tk.Label(
-            discovered, text="Mixput devices on this network",
-            font=("Arial", 14, "bold"), bg=c["bg_main"], fg=c["text_primary"],
-        ).pack(anchor=tk.W, pady=(0, 4))
-        self.discovery_status = tk.Label(
-            discovered, text="Searching the local network…",
-            font=("Arial", 9), bg=c["bg_main"], fg=c["text_secondary"],
-        )
-        self.discovery_status.pack(anchor=tk.W, pady=(0, 8))
-        self.device_connection_status = tk.Label(
-            discovered, text="Connection: not connected",
-            font=("Arial", 9, "bold"), bg=c["bg_main"], fg=c["text_secondary"],
-        )
-        self.device_connection_status.pack(anchor=tk.W, pady=(0, 8))
-        list_frame = tk.Frame(
-            discovered, bg=c["bg_secondary"],
-            highlightbackground=c["border"], highlightthickness=1,
-        )
-        list_frame.pack(fill=tk.BOTH, expand=True)
-        self.devices_list = tk.Listbox(
-            list_frame, height=8, relief=tk.FLAT, borderwidth=0,
-            bg=c["bg_secondary"], fg=c["text_primary"],
-            selectbackground=c["border"], selectforeground=c["text_primary"],
-            activestyle="none", font=("Arial", 10),
-        )
-        self.devices_list.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
-        actions = tk.Frame(discovered, bg=c["bg_main"])
-        actions.pack(fill=tk.X, pady=(8, 0))
-        tk.Label(
-            actions,
-            text="Choose Server or Client in Sharing, then select a discovered server to connect.",
-            font=("Arial", 8), bg=c["bg_main"], fg=c["text_secondary"],
-        ).pack(side=tk.LEFT, padx=10)
-
         settings = self._page("settings")
         self._heading(
             settings, "Settings",
@@ -406,18 +299,6 @@ class App(tk.Canvas):
         self.home_count_value.configure(text=f"{len(devices)} / 4 devices")
         row = "  →  ".join(item.get("name", "Device") for item in sorted(devices, key=lambda item: item.get("index", 0)))
         self.home_devices_value.configure(text=row)
-        if hasattr(self, "device_connection_status"):
-            if client == "connected":
-                connection_text = "Connection: connected to host"
-            elif client == "connecting":
-                connection_text = "Connection: requesting access"
-            elif client == "reconnecting":
-                connection_text = "Connection: reconnecting"
-            elif server in ("listening", "connected", "pairing", "authenticating"):
-                connection_text = "Connection: this computer is sharing"
-            else:
-                connection_text = "Connection: not connected"
-            self.device_connection_status.configure(text=connection_text)
 
     def _queue_dashboard_activity(self, message):
         try:
@@ -491,31 +372,7 @@ class App(tk.Canvas):
         panel = getattr(getattr(self, "connection_panel", None), "server_preferences", None)
         if panel is not None:
             panel._apply_discovered_devices(devices)
-        previous_devices = self.discovered_devices
-        selected = self.devices_list.curselection()
-        selected_id = None
-        if selected and selected[0] < len(previous_devices):
-            selected_id = previous_devices[selected[0]]["id"]
-        self.discovered_devices = devices
-        self.devices_list.delete(0, tk.END)
-        for device in devices:
-            state = "Sharing" if device["sharing"] else "Available"
-            self.devices_list.insert(
-                tk.END, f'{device["name"]}    {device["ip"]}    ·    {state}'
-            )
-        if not devices:
-            self.discovery_status.configure(
-                text="No other Mixput devices found. Keep both apps open on the same LAN."
-            )
-            return
-        self.discovery_status.configure(
-            text=f"{len(devices)} Mixput device(s) detected on this network."
-        )
-        if selected_id:
-            for index, device in enumerate(devices):
-                if device["id"] == selected_id:
-                    self.devices_list.selection_set(index)
-                    break
+        self.discovered_devices = list(devices or [])
 
     def _set_discovery_sharing(self, sharing, port):
         self.discovery.set_endpoint(tcp_port=port, sharing=sharing)

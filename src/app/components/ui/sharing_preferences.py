@@ -3,6 +3,7 @@
 Mixput retains its encrypted pairing channel. Deskflow's TLS fingerprint and
 the per-client screen identity are delivered only after that pairing succeeds.
 """
+import ipaddress
 import queue
 import socket
 import tkinter as tk
@@ -143,6 +144,14 @@ class ServerPreferences(tk.Frame):
         self.stop_button = self._button(actions, "Stop session", self.stop_server)
         self.stop_button.configure(state=tk.DISABLED)
         self.stop_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.layout_button = self._button(
+            actions, "Configure screen layout", self.open_deskflow_layout
+        )
+        self.layout_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.apply_layout_button = self._button(
+            actions, "Apply saved layout", self.apply_deskflow_layout
+        )
+        self.apply_layout_button.pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostics_button = self._button(actions, "Open diagnostics", self.open_diagnostics)
         self.diagnostics_button.pack(side=tk.RIGHT)
 
@@ -158,6 +167,31 @@ class ServerPreferences(tk.Frame):
         )
         self.devices_list.pack(fill=tk.X, padx=12, pady=(0, 8))
         self.devices_list.bind("<Double-Button-1>", lambda _event: self.connect_selected_device())
+
+        manual_frame = tk.Frame(self, bg=c["bg_secondary"])
+        manual_frame.pack(fill=tk.X, padx=12, pady=(0, 12))
+        tk.Label(
+            manual_frame, text="Add computer manually",
+            font=("Arial", 9, "bold"), bg=c["bg_secondary"], fg=c["text_primary"],
+        ).pack(anchor=tk.W, pady=(0, 5))
+        manual_fields = tk.Frame(manual_frame, bg=c["bg_secondary"])
+        manual_fields.pack(fill=tk.X)
+        self.manual_host_entry = tk.Entry(
+            manual_fields, relief=tk.FLAT, bg=c["bg_main"], fg=c["text_primary"],
+            insertbackground=c["text_primary"], font=("Arial", 10),
+        )
+        self.manual_host_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=7)
+        self.manual_port_entry = tk.Entry(
+            manual_fields, width=7, relief=tk.FLAT, bg=c["bg_main"],
+            fg=c["text_primary"], insertbackground=c["text_primary"],
+            font=("Arial", 10),
+        )
+        self.manual_port_entry.insert(0, "8080")
+        self.manual_port_entry.pack(side=tk.LEFT, padx=(7, 0), ipady=7)
+        self.manual_connect_button = self._button(
+            manual_fields, "Connect", self.connect_manual_device
+        )
+        self.manual_connect_button.pack(side=tk.LEFT, padx=(7, 0))
 
         tk.Label(
             self, text="Approved computers", font=("Arial", 9, "bold"),
@@ -181,6 +215,46 @@ class ServerPreferences(tk.Frame):
             padx=12, pady=8, bg=self.colors["bg_main"], fg=self.colors["text_primary"],
             activebackground=self.colors["border"], activeforeground=self.colors["text_primary"],
         )
+
+    def open_deskflow_layout(self):
+        if self._role != "server":
+            messagebox.showinfo(
+                "Server mode required",
+                "Configure the screen layout on the computer acting as the Deskflow server.",
+                parent=self,
+            )
+            return False
+        try:
+            self.manager.open_layout_editor(self._authorized_deskflow_names())
+            self._queue_log(
+                "[Mixput] Deskflow layout editor opened. Arrange and save the screens, then click Apply saved layout."
+            )
+            return True
+        except (DeskflowError, OSError, ValueError) as error:
+            messagebox.showerror("Deskflow layout", str(error), parent=self)
+            return False
+
+    def apply_deskflow_layout(self):
+        if self._role != "server" or not self._sharing_enabled:
+            messagebox.showinfo(
+                "Server session required",
+                "Start a Mixput server session before applying its screen layout.",
+                parent=self,
+            )
+            return False
+        names = self._authorized_deskflow_names()
+        if len(names) < 2:
+            messagebox.showinfo(
+                "No connected computers",
+                "Connect and approve at least one client before applying a multi-screen layout.",
+                parent=self,
+            )
+            return False
+        self.manager.stop()
+        self._deskflow_server_screens = ()
+        self._start_deskflow_server()
+        self._queue_log("[Mixput] Applied the saved Deskflow screen layout.")
+        return self.manager.server_running
 
     def _queue_log(self, message):
         try:
@@ -290,6 +364,31 @@ class ServerPreferences(tk.Frame):
         return self.connect_discovered_device(
             peer.get("ip"), peer.get("port", 8080), expected_host_id=peer.get("id")
         )
+
+    def connect_manual_device(self):
+        if self._role != "client":
+            messagebox.showinfo(
+                "Client mode required",
+                "Choose Client before adding a server manually.",
+                parent=self,
+            )
+            return False
+        host = self.manual_host_entry.get().strip()
+        try:
+            address = ipaddress.ip_address(host)
+            if address.version != 4:
+                raise ValueError
+            port = int(self.manual_port_entry.get().strip())
+            if not 1 <= port <= 65535:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(
+                "Connection settings",
+                "Enter a valid IPv4 address and TCP port (1–65535).",
+                parent=self,
+            )
+            return False
+        return self.connect_discovered_device(host, port)
 
     def _queue_server_devices(self, devices):
         try:
@@ -486,11 +585,20 @@ class ServerPreferences(tk.Frame):
              if item.get("ip") == host and int(item.get("port", 8080)) == port),
             None,
         )
-        if peer is None or (expected_host_id and peer.get("id") != expected_host_id):
-            messagebox.showerror("Computer not found", "Choose a currently discovered Mixput server.", parent=self)
+        if expected_host_id and (peer is None or peer.get("id") != expected_host_id):
+            messagebox.showerror(
+                "Computer identity changed",
+                "The discovered server identity no longer matches. Refresh discovery and try again.",
+                parent=self,
+            )
             return False
+        peer_name = peer.get("name", host) if peer else host
         saved = self.client.pairings.get_host(host, port)
-        if saved and expected_host_id and saved.get("host_id") != expected_host_id:
+        known_host_id = (
+            expected_host_id or (peer.get("id") if peer else None)
+            or (saved.get("host_id") if saved else None)
+        )
+        if saved and known_host_id and saved.get("host_id") != known_host_id:
             approved = messagebox.askyesno(
                 "Computer identity changed",
                 "The server identity at this address changed. Approve a new pairing?",
@@ -502,7 +610,7 @@ class ServerPreferences(tk.Frame):
         elif not saved:
             approved = messagebox.askyesno(
                 "Connect to server",
-                f'Connect to {peer.get("name", "computer")} ({host})?\n\n'
+                f"Connect to {peer_name} ({host})?\n\n"
                 "The server will also ask you to approve this computer.",
                 parent=self.winfo_toplevel(),
             )
@@ -518,7 +626,7 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = True
         self._is_coordinator = False
         self._client_status = "connecting"
-        if not self.client.connect(host, port, expected_host_id=peer.get("id")):
+        if not self.client.connect(host, port, expected_host_id=known_host_id):
             self._sharing_enabled = False
             self._client_status = "disconnected"
             return False
@@ -528,7 +636,7 @@ class ServerPreferences(tk.Frame):
         self.on_sharing_changed(False, 8080)
         self.start_button.configure(state=tk.DISABLED)
         self.stop_button.configure(state=tk.NORMAL)
-        self._queue_log(f"[Mixput] Client mode connecting to {peer.get('name', host)}.")
+        self._queue_log(f"[Mixput] Client mode connecting to {peer_name}.")
         self._publish_state()
         return True
 

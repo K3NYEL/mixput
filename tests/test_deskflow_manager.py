@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.infrastructure.input_engines.deskflow.manager import (
@@ -30,6 +31,29 @@ class DeskflowManagerTests(unittest.TestCase):
         self.assertIn("right = workstation", config)
         self.assertIn("left = linux", config)
         self.assertNotIn("section: screens", config)
+
+    def test_server_config_uses_deskflow_screen_grid_positions(self):
+        config = build_server_config(
+            ["host", "linux", "workstation"],
+            {
+                "host": (1, 1),
+                "linux": (0, 1),
+                "workstation": (1, 0),
+            },
+        )
+        self.assertIn("left = linux", config)
+        self.assertIn("right = host", config)
+        self.assertIn("up = workstation", config)
+        self.assertNotIn("right = workstation", config)
+
+    def test_manager_registers_screen_names_in_native_deskflow_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            manager._ensure_layout_screens(["host", "client"])
+            self.assertEqual(
+                manager._read_screen_layout(),
+                {"host": (0, 0), "client": (1, 0)},
+            )
 
     def test_server_config_rejects_duplicate_computer_names(self):
         with self.assertRaises(ValueError):
@@ -90,6 +114,35 @@ class DeskflowManagerTests(unittest.TestCase):
             self.assertIn("name=client", text)
             self.assertIn("right = client", topology)
             self.assertIn("left = host", topology)
+
+    @patch(
+        "app.infrastructure.input_engines.deskflow.manager.shutil.which",
+        side_effect=[None, "/usr/bin/flatpak"],
+    )
+    @patch("app.infrastructure.input_engines.deskflow.manager.subprocess.run")
+    def test_availability_detects_deskflow_flatpak(self, run, _which):
+        from types import SimpleNamespace
+
+        run.side_effect = [
+            SimpleNamespace(returncode=0, stdout="Deskflow Flatpak info", stderr=""),
+            SimpleNamespace(
+                returncode=0,
+                stdout="deskflow-core v1.27.0, protocol v1.8",
+                stderr="",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            available, message = manager.availability()
+
+            self.assertTrue(available)
+            self.assertIn("Deskflow 1.27.0", message)
+            self.assertEqual(manager._command_prefix[:2], ["/usr/bin/flatpak", "run"])
+            self.assertIn(
+                f"--filesystem={Path(directory).resolve()}:rw",
+                manager._command_prefix,
+            )
+            self.assertEqual(run.call_args_list[1].args[0][-1], "--version")
 
     def test_client_settings_use_the_selected_server(self):
         with tempfile.TemporaryDirectory() as directory:
