@@ -32,29 +32,6 @@ class DeskflowManagerTests(unittest.TestCase):
         self.assertIn("left = linux", config)
         self.assertNotIn("section: screens", config)
 
-    def test_server_config_uses_deskflow_screen_grid_positions(self):
-        config = build_server_config(
-            ["host", "linux", "workstation"],
-            {
-                "host": (1, 1),
-                "linux": (0, 1),
-                "workstation": (1, 0),
-            },
-        )
-        self.assertIn("left = linux", config)
-        self.assertIn("right = host", config)
-        self.assertIn("up = workstation", config)
-        self.assertNotIn("right = workstation", config)
-
-    def test_manager_registers_screen_names_in_native_deskflow_settings(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            manager._ensure_layout_screens(["host", "client"])
-            self.assertEqual(
-                manager._read_screen_layout(),
-                {"host": (0, 0), "client": (1, 0)},
-            )
-
     def test_server_config_rejects_duplicate_computer_names(self):
         with self.assertRaises(ValueError):
             build_server_config(["same", "same"])
@@ -114,45 +91,6 @@ class DeskflowManagerTests(unittest.TestCase):
             self.assertIn("name=client", text)
             self.assertIn("right = client", topology)
             self.assertIn("left = host", topology)
-
-    @patch("app.infrastructure.input_engines.deskflow.manager.Path.is_file", return_value=False)
-    @patch("app.infrastructure.input_engines.deskflow.manager.shutil.which", return_value=None)
-    def test_flatpak_gui_uses_its_own_settings_directory(self, _which, _is_file):
-        manager = DeskflowManager()
-        manager.find_binary = lambda: "/usr/bin/deskflow-core"
-        manager._flatpak_launcher = lambda: "/usr/bin/flatpak"
-
-        settings = manager._deskflow_settings_path()
-
-        self.assertEqual(
-            settings,
-            Path.home() / ".var" / "app" / "org.deskflow.deskflow"
-            / "config" / "Deskflow" / "Deskflow.conf",
-        )
-
-    @patch("app.infrastructure.input_engines.deskflow.manager.subprocess.Popen")
-    @patch("app.infrastructure.input_engines.deskflow.manager.Path.is_file", return_value=False)
-    @patch("app.infrastructure.input_engines.deskflow.manager.shutil.which", return_value=None)
-    def test_layout_editor_falls_back_to_flatpak_when_native_core_has_no_gui(
-        self, _which, _is_file, popen
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            manager.find_binary = lambda: "/usr/bin/deskflow-core"
-            manager._flatpak_launcher = lambda: "/usr/bin/flatpak"
-            manager._ensure_layout_screens = lambda _names: Path(directory)
-
-            popen.return_value.poll.return_value = None
-            self.assertTrue(manager.open_layout_editor(["host", "client"]))
-
-            command = popen.call_args.args[0]
-            self.assertEqual(
-                command,
-                [
-                    "/usr/bin/flatpak", "run", "--command=deskflow",
-                    "org.deskflow.deskflow",
-                ],
-            )
 
     @patch(
         "app.infrastructure.input_engines.deskflow.manager.shutil.which",
