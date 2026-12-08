@@ -22,12 +22,13 @@ MAX_CHAT_LENGTH = 1000
 
 class NetworkClient:
     def __init__(self, on_message=None, on_status=None, on_chat=None, on_session=None,
-                 input_backend=None, pairing_store=None, on_barrier_metadata=None):
+                 input_backend=None, pairing_store=None, on_deskflow_metadata=None):
         self.on_message = on_message or (lambda message: None)
         self.on_status = on_status or (lambda status: None)
         self.on_chat = on_chat or (lambda message: None)
         self.on_session = on_session or (lambda state: None)
-        self.on_barrier_metadata = on_barrier_metadata or (lambda metadata: None)
+        self.on_deskflow_metadata = on_deskflow_metadata or (lambda metadata: None)
+        self.deskflow_fingerprint = None
         self.input_backend = input_backend
         self.pairings = pairing_store or PairingStore()
         self.running = False
@@ -349,7 +350,8 @@ class NetworkClient:
                 saved = self.pairings.get_host(host, port)
                 channel = SecureChannel(connection, saved["token"])
             self._channel = channel
-            channel.send({"version": PROTOCOL_VERSION, "kind": "hello"})
+            channel.send({"version": PROTOCOL_VERSION, "kind": "hello",
+                          "deskflow_fingerprint": self.deskflow_fingerprint})
             hello = channel.receive()
             if not hello or hello.get("version") != PROTOCOL_VERSION or hello.get("kind") != "hello_ack":
                 raise ProtocolError("The host rejected the secure session.")
@@ -378,18 +380,18 @@ class NetworkClient:
                 elif kind == "release_inputs":
                     if self.input_backend:
                         self.input_backend.release_all()
-                elif kind == "barrier_metadata":
+                elif kind == "deskflow_metadata":
                     fingerprint = message.get("tls_fingerprint")
                     if (
                         isinstance(fingerprint, str)
                         and re.fullmatch(
-                            r"v2:sha256:(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}",
+                            r"v2:sha256:[0-9A-Fa-f]{64}",
                             fingerprint,
                         )
                     ):
                         digest = fingerprint.split(":", 2)[2].upper()
-                        self.on_barrier_metadata({
-                            "tls_fingerprint": "v2:sha256:" + digest,
+                        self.on_deskflow_metadata({
+                            "tls_fingerprint": "v2:sha256:" + digest.lower(),
                             "host": host,
                             "port": int(port),
                         })
