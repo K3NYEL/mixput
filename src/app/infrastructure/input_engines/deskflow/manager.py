@@ -241,36 +241,47 @@ class DeskflowManager:
     def open_layout_editor(self, computer_names: Iterable[str]) -> bool:
         """Open Deskflow's native GUI after registering Mixput's screen identities."""
         settings_path = self._ensure_layout_screens(computer_names)
+        candidates = []
         native_core = self.find_binary()
         if native_core:
-            candidates = [
+            candidates.extend([
                 Path(native_core).with_name("deskflow.exe"),
                 Path(native_core).with_name("deskflow"),
-            ]
-            located = shutil.which("deskflow")
-            if located:
-                candidates.append(Path(located))
-            if os.name == "nt":
-                candidates.extend([
-                    Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow" / "deskflow.exe",
-                    Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow" / "deskflow.exe",
-                ])
-            elif platform.system() == "Darwin":
-                candidates.append(Path("/Applications/Deskflow.app/Contents/MacOS/deskflow"))
-            gui = next((candidate for candidate in candidates if candidate.is_file()), None)
-            if gui is None:
-                raise DeskflowError("Deskflow's graphical application was not found.")
+            ])
+        located = shutil.which("deskflow")
+        if located:
+            candidates.append(Path(located))
+        if os.name == "nt":
+            candidates.extend([
+                Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow" / "deskflow.exe",
+                Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow" / "deskflow.exe",
+            ])
+        elif platform.system() == "Darwin":
+            candidates.append(Path("/Applications/Deskflow.app/Contents/MacOS/deskflow"))
+
+        gui = next((candidate for candidate in candidates if candidate.is_file()), None)
+        if gui is not None:
             command = [str(gui)]
         else:
+            # A native deskflow-core may be installed without the GUI. In that
+            # case still try the Flatpak GUI instead of failing prematurely.
             flatpak = self._flatpak_launcher()
             if not flatpak:
-                raise DeskflowError("Deskflow's graphical application was not found.")
+                raise DeskflowError(
+                    "Deskflow's graphical application was not found. "
+                    "Install the Deskflow desktop app or its Flatpak."
+                )
             command = [flatpak, "run", FLATPAK_APP_ID]
-        subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, cwd=str(settings_path.parent),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+
+        try:
+            subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, cwd=str(settings_path.parent),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as error:
+            raise DeskflowError(f"Could not launch Deskflow's layout editor: {error}") from error
+        self.logger(f"Opened Deskflow layout editor with: {command[0]}")
         return True
 
     @staticmethod
