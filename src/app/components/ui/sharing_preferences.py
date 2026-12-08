@@ -148,6 +148,10 @@ class ServerPreferences(tk.Frame):
             actions, "Configure screen layout", self.open_deskflow_layout
         )
         self.layout_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.apply_layout_button = self._button(
+            actions, "Apply saved layout", self.apply_deskflow_layout
+        )
+        self.apply_layout_button.pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostics_button = self._button(actions, "Open diagnostics", self.open_diagnostics)
         self.diagnostics_button.pack(side=tk.RIGHT)
 
@@ -224,12 +228,34 @@ class ServerPreferences(tk.Frame):
         try:
             self.manager.open_layout_editor(self._authorized_deskflow_names())
             self._queue_log(
-                "[Mixput] Deskflow layout editor opened. Arrange the screens and save in Deskflow."
+                "[Mixput] Deskflow layout editor opened. Arrange and save the screens, then click Apply saved layout."
             )
             return True
         except (DeskflowError, OSError, ValueError) as error:
             messagebox.showerror("Deskflow layout", str(error), parent=self)
             return False
+
+    def apply_deskflow_layout(self):
+        if self._role != "server" or not self._sharing_enabled:
+            messagebox.showinfo(
+                "Server session required",
+                "Start a Mixput server session before applying its screen layout.",
+                parent=self,
+            )
+            return False
+        names = self._authorized_deskflow_names()
+        if len(names) < 2:
+            messagebox.showinfo(
+                "No connected computers",
+                "Connect and approve at least one client before applying a multi-screen layout.",
+                parent=self,
+            )
+            return False
+        self.manager.stop()
+        self._deskflow_server_screens = ()
+        self._start_deskflow_server()
+        self._queue_log("[Mixput] Applied the saved Deskflow screen layout.")
+        return self.manager.server_running
 
     def _queue_log(self, message):
         try:
