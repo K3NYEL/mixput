@@ -59,6 +59,28 @@ class FakeThread:
 
 
 class NetworkLifecycleTests(unittest.TestCase):
+    def test_barrier_fingerprint_is_sent_only_through_peer_channel(self):
+        server = NetworkServer.__new__(NetworkServer)
+        server._lock = threading.RLock()
+        channel = FakeChannel()
+        server._peers = {"peer-a": {"channel": channel}}
+        fingerprint = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67"
+
+        server.set_barrier_fingerprint(fingerprint)
+
+        self.assertEqual(channel.messages[-1], {
+            "version": 3,
+            "kind": "barrier_metadata",
+            "tls_fingerprint": fingerprint,
+        })
+
+    def test_barrier_fingerprint_rejects_invalid_values(self):
+        server = NetworkServer.__new__(NetworkServer)
+        server._lock = threading.RLock()
+        server._peers = {}
+        with self.assertRaises(ValueError):
+            server.set_barrier_fingerprint("invalid")
+
     def test_client_local_mode_is_sent_to_host(self):
         backend = FakeInputBackend()
         client = NetworkClient(input_backend=backend, pairing_store=FakePairings())
