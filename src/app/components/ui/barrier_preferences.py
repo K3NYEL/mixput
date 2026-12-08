@@ -65,6 +65,7 @@ class ServerPreferences(tk.Frame):
         self._coordinator_rejected = False
         self._sharing_enabled = False
         self._is_coordinator = False
+        self._coordinator_log_emitted = False
         self._coordinator_rejected = False
         self._approved_hosts.clear()
         self._server_status = "stopped"
@@ -257,10 +258,13 @@ class ServerPreferences(tk.Frame):
                 self._auto_peer_id = None
                 self._auto_endpoint = None
             self._start_barrier_server()
-            self._queue_log("[Mixput] This computer is the session coordinator.")
+            if not self._coordinator_log_emitted:
+                self._queue_log("[Mixput] This computer is the session coordinator.")
+                self._coordinator_log_emitted = True
             return
 
         self._is_coordinator = False
+        self._coordinator_log_emitted = False
         peer = coordinator["device"]
         endpoint = (peer["ip"], int(peer.get("port", 8080)))
         peer_id = peer["id"]
@@ -465,6 +469,7 @@ class ServerPreferences(tk.Frame):
     def stop_server(self):
         self._sharing_enabled = False
         self._is_coordinator = False
+        self._coordinator_log_emitted = False
         self.discovery.set_endpoint(sharing=False)
         if self._owns_discovery:
             self.discovery.stop()
