@@ -447,6 +447,9 @@ class App(tk.Canvas):
             pass
 
     def _apply_discovered_devices(self, devices):
+        panel = getattr(getattr(self, "connection_panel", None), "server_preferences", None)
+        if panel is not None:
+            panel._apply_discovered_devices(devices)
         previous_devices = self.discovered_devices
         selected = self.devices_list.curselection()
         selected_id = None
