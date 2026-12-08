@@ -23,7 +23,7 @@ Keep these services limited to a trusted private LAN. Do not expose them to the 
 ## Pairing and Barrier identity
 
 1. A new device connects to the elected coordinator over Mixput TCP.
-2. The coordinator requests explicit user approval for an unknown device.
+2. The joining computer confirms the discovered coordinator, and the coordinator requests explicit approval for the joining device.
 3. Pairing uses ephemeral X25519 keys and HKDF-SHA256 to derive a wrapping key.
 4. The coordinator transfers a generated session token inside an AES-256-GCM authenticated-encryption message.
 5. Both computers store the session credential locally. The existing secure channel uses that credential for authenticated encrypted frames.
