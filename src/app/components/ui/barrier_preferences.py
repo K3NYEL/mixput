@@ -55,8 +55,10 @@ class ServerPreferences(tk.Frame):
         self._auto_lock = threading.RLock()
         self._approved_hosts = set()
         self._rejected_hosts = set()
+        self._coordinator_rejected = False
         self._sharing_enabled = False
         self._is_coordinator = False
+        self._coordinator_rejected = False
         self._server_status = "stopped"
         self._client_status = "disconnected"
         self._active_port = 8080
@@ -224,6 +226,7 @@ class ServerPreferences(tk.Frame):
         coordinator = min(candidates, key=lambda item: item["id"])
         if coordinator["local"]:
             self._is_coordinator = True
+            self._coordinator_rejected = False
             if self.client.running or (self.client._thread and self.client._thread.is_alive()):
                 self.client.disconnect()
             self.manager.stop_client()
@@ -241,6 +244,7 @@ class ServerPreferences(tk.Frame):
         peer_id = peer["id"]
         if peer_id in self._rejected_hosts:
             return
+        self._coordinator_rejected = False
         saved_host = self.client.pairings.get_host(*endpoint)
         if saved_host and saved_host.get("host_id") != peer_id:
             approved_change = messagebox.askyesno(
@@ -252,6 +256,7 @@ class ServerPreferences(tk.Frame):
             )
             if not approved_change:
                 self._rejected_hosts.add(peer_id)
+                self._pause_for_unapproved_coordinator()
                 return
             self.client.pairings.forget_host(*endpoint)
             saved_host = None
@@ -264,8 +269,10 @@ class ServerPreferences(tk.Frame):
             )
             if not approved_host:
                 self._rejected_hosts.add(peer_id)
+                self._pause_for_unapproved_coordinator()
                 return
             self._approved_hosts.add(peer_id)
+            self._coordinator_rejected = False
         with self._auto_lock:
             if self._auto_peer_id == peer["id"] and self._auto_endpoint == endpoint:
                 return
@@ -285,6 +292,16 @@ class ServerPreferences(tk.Frame):
             with self._auto_lock:
                 self._auto_peer_id = None
                 self._auto_endpoint = None
+
+    def _pause_for_unapproved_coordinator(self):
+        if self.client.running or (self.client._thread and self.client._thread.is_alive()):
+            self.client.disconnect()
+        self.manager.shutdown()
+        self._barrier_client_endpoint = None
+        self._barrier_server_screens = ()
+        self._server_status = "stopped"
+        self._client_status = "disconnected"
+        self._publish_state()
 
     def _queue_server_devices(self, devices):
         try:
@@ -407,6 +424,7 @@ class ServerPreferences(tk.Frame):
             return
         self._sharing_enabled = True
         self._rejected_hosts.clear()
+        self._coordinator_rejected = False
         self._server_status = "listening"
         self.discovery.set_endpoint(tcp_port=8080, sharing=True)
         self.discovery.start()
@@ -523,7 +541,9 @@ class ServerPreferences(tk.Frame):
         devices = self._session_devices or [
             {"id": "host", "name": socket.gethostname(), "index": 0}
         ]
-        if self.manager.server_running:
+        if self._coordinator_rejected:
+            status_text = "Coordinator not approved · sharing paused"
+        elif self.manager.server_running:
             status_text = "Sharing active · this computer is the coordinator"
         elif self.manager.client_running:
             status_text = "Connected · Barrier is sharing this desktop"
