@@ -355,7 +355,7 @@ class App(tk.Canvas):
         actions.pack(fill=tk.X, pady=(8, 0))
         tk.Label(
             actions,
-            text="Connections are managed automatically while sharing is enabled.",
+            text="Choose Server or Client in Sharing, then select a discovered server to connect.",
             font=("Arial", 8), bg=c["bg_main"], fg=c["text_secondary"],
         ).pack(side=tk.LEFT, padx=10)
 

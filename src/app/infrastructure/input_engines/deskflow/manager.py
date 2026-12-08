@@ -226,7 +226,7 @@ class DeskflowManager:
             "[log]",
             f"file={_safe_path(self.profile_dir / (role + '.log'))}",
             "level=INFO",
-            "toFile=true",
+            "toFile=false",
             "",
         ]
         if role == "server":

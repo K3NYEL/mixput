@@ -89,7 +89,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         server.set_deskflow_fingerprint(fingerprint)
 
         self.assertEqual(channel.messages[-1], {
-            "version": 3,
+            "version": 4,
             "kind": "deskflow_metadata",
             "tls_fingerprint": fingerprint,
         })
@@ -113,7 +113,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(
             channel.messages[-1],
             {
-                "version": 3,
+                "version": 4,
                 "kind": "local_mode",
                 "enabled": True,
                 "ownership_epoch": 12,
@@ -391,7 +391,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertTrue(server.set_local_mode(True))
         self.assertEqual(
             server._peers["peer-device"]["channel"].messages[-1],
-            {"version": 3, "kind": "release_inputs"},
+            {"version": 4, "kind": "release_inputs"},
         )
 
 
