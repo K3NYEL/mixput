@@ -235,7 +235,7 @@ class DeskflowManager:
                 names.insert(0, local)
             if len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
                 raise ValueError("Invalid Deskflow computer topology.")
-            config_path = self.profile_dir / "server.conf"
+            config_path = self.profile_dir / "server-links.conf"
             config_path.write_text(build_server_config(names), encoding="utf-8")
             lines.extend([
                 "[server]",
@@ -252,7 +252,7 @@ class DeskflowManager:
             if not remote_host or any(char.isspace() for char in remote_host) or remote_host.startswith("-"):
                 raise ValueError("A valid Deskflow server address is required.")
             lines.extend(["[client]", f"remoteHost={remote_host}", ""])
-        settings = self.profile_dir / f"{role}.conf"
+        settings = self.profile_dir / f"{role}-settings.conf"
         settings.write_text("\n".join(lines), encoding="utf-8")
         try:
             settings.chmod(0o600)
