@@ -92,7 +92,7 @@ class DeskflowManagerTests(unittest.TestCase):
             self.assertIn("right = client", topology)
             self.assertIn("left = host", topology)
 
-    @patch("app.infrastructure.input_engines.deskflow.manager.shutil.which", return_value=None)
+    @patch("app.infrastructure.input_engines.deskflow.manager.shutil.which", side_effect=[None, "/usr/bin/flatpak"])
     @patch("app.infrastructure.input_engines.deskflow.manager.subprocess.run")
     def test_availability_detects_deskflow_flatpak(self, run, _which):
         from types import SimpleNamespace
