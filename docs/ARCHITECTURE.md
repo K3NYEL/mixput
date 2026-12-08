@@ -4,7 +4,7 @@
 
 Mixput is the control plane for a trusted-LAN desktop session. It discovers computers, establishes paired identities, authorizes membership, coordinates the session, and provides chat and diagnostics. A dedicated input engine owns keyboard/mouse capture, pointer movement, and screen-edge switching.
 
-Only one input engine may run per session. Mixput must not run a second capture/injection implementation alongside Barrier or Deskflow.
+Only one input engine may run per session. Mixput must not run a second capture/injection implementation alongside Deskflow.
 
 ## Runtime architecture today
 
@@ -15,8 +15,8 @@ flowchart TD
     C --> D["DeviceDiscovery"]
     C --> E["NetworkServer / NetworkClient"]
     E --> F["Pairing handshake + secure transport"]
-    C --> G["BarrierManager"]
-    G --> H["barriers / barrierc processes"]
+    C --> G["DeskflowManager"]
+    G --> H["deskflow-core server / client"]
     E --> I["Group chat + session metadata"]
 ~~~
 
@@ -25,7 +25,7 @@ flowchart TD
 - **ServerPreferences** is currently both a Tk view and the session coordinator. It connects discovery, secure networking, pairing approvals, coordinator election, and the external input-engine lifecycle.
 - **DeviceDiscovery** announces device metadata over UDP and maintains the peer list.
 - **NetworkServer / NetworkClient** implement the authenticated Mixput control channel, pairing, membership, session metadata, and group chat.
-- **BarrierManager** locates and supervises external Barrier processes, builds the screen layout, and manages the local TLS profile.
+- **DeskflowManager** locates and supervises Deskflow 1.27+ processes, builds the computer layout, and manages TLS identities and peer trust.
 
 ## Module boundaries
 
@@ -59,19 +59,17 @@ Location: **src/app/infrastructure/input_engines/**.
 
 External programs, process arguments, profile files, certificates, and platform-specific integration belong here rather than in the domain/core package.
 
-The Barrier implementation now lives in:
+The active Deskflow implementation lives in:
 
 ~~~text
 src/app/infrastructure/
 └── input_engines/
-    └── barrier/
+    └── deskflow/
         ├── __init__.py
         └── manager.py
 ~~~
 
-New code should import from **app.infrastructure.input_engines.barrier**. The old **app.components.core.barrier_manager** module is a temporary compatibility re-export; do not add new imports from it.
-
-Deskflow may become another adapter in this directory after its Windows/Linux behavior, command-line interface, TLS model, and unattended process lifecycle have been validated. It is not assumed to be a drop-in replacement for Barrier.
+Mixput requires Deskflow 1.27.0 or newer and launches deskflow-core in either server or client mode. Do not add new Barrier dependencies or retain Barrier-specific TLS handling.
 
 ## Current core organization
 
@@ -99,10 +97,10 @@ src/app/components/core/
 │   ├── updater.py
 │   └── version.py
 ├── diagnostics.py
-└── barrier_manager.py  # temporary compatibility re-export
+└── diagnostics.py
 ~~~
 
-The categories above are organizational boundaries, not a redesign of their behavior. The legacy input package is intentionally kept separate from the active Barrier integration until its remaining call sites and tests can be audited and removed safely. Diagnostics stays at the core root for now because it is a small cross-cutting utility used by multiple categories.
+The categories above are organizational boundaries, not a redesign of their behavior. The legacy input package is intentionally kept separate from the active Deskflow integration until its remaining call sites and tests can be audited and removed safely. Diagnostics stays at the core root for now because it is a small cross-cutting utility used by multiple categories.
 
 ## Target project structure
 
@@ -124,8 +122,7 @@ src/
     │   ├── networking/             # UDP discovery and TCP transport
     │   ├── security/               # crypto and persistent stores
     │   └── input_engines/
-    │       ├── barrier/
-    │       └── deskflow/           # only after validation
+    │       └── deskflow/
     └── presentation/
         └── tk/
             ├── app.py              # window and composition root
@@ -152,11 +149,11 @@ Infrastructure implements ports required by the application. Domain code must no
 | Coordinator election and membership | Mixput |
 | Group chat | Mixput |
 | Input-engine lifecycle and configuration | Mixput application service |
-| Mouse capture and movement | Barrier / Deskflow |
+| Mouse capture and movement | Deskflow |
 | Edge detection and screen switching | Barrier / Deskflow |
 | Mouse buttons, scrolling, and keyboard transfer | Barrier / Deskflow |
 
-Legacy custom input-capture and ownership code still exists in the current network modules and tests. The current UI composition does not pass an input backend into **NetworkServer** or **NetworkClient**, so that path is not part of the intended Barrier integration. Remove it only in a separate, call-site-audited change; do not delete it opportunistically while changing the engine adapter.
+Legacy custom input-capture and ownership code still exists in the current network modules and tests. The current UI composition does not pass an input backend into **NetworkServer** or **NetworkClient**, so that path is not part of the intended Deskflow integration. Remove it only in a separate, call-site-audited change; do not delete it opportunistically while changing the engine adapter.
 
 ## Session lifecycle
 
@@ -177,17 +174,17 @@ Invariants:
 
 1. A discovered device is not an authorized device.
 2. Only paired and approved devices may enter the engine's screen topology.
-3. The coordinator starts one server process; each other authorized member starts one client process.
+3. The user explicitly chooses one server role; each other authorized member chooses client mode and connects to that server.
 4. A session transition must not silently transfer keyboard/mouse ownership. The input engine decides screen switching from the configured topology.
 5. Engine failure or disconnection must be reflected as a degraded session, not reported as successful sharing.
 6. Stop/restart operations must be idempotent and terminate only processes owned by the current Mixput profile.
 
 ## Incremental refactoring plan
 
-1. **Separate the external engine integration** — completed for Barrier by moving its process/configuration manager under **infrastructure/input_engines/barrier**, while temporarily preserving the old import path.
+1. **Separate the external engine integration** — completed by adding **infrastructure/input_engines/deskflow** and replacing the Barrier-specific process manager.
 2. **Extract session orchestration** from **ServerPreferences** into a Tk-independent application service. Keep the current UI and callbacks working during this step.
 3. **Separate presentation pages** from the large **components.py** module. Keep one composition root responsible for constructing services and pages.
-4. **Define an input-engine port** only after Deskflow evaluation establishes common operations and security requirements.
+4. **Define an input-engine port** after the Deskflow adapter has been validated on Windows and Linux X11.
 5. **Remove the legacy Mixput input-capture path** after all call sites and protocol messages are migrated. Then remove unused dependencies and obsolete tests.
 6. **Add lifecycle and integration tests** for coordinator changes, engine start/stop, unexpected disconnects, restart, and mixed Windows/Linux sessions.
 
