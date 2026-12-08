@@ -170,20 +170,20 @@ class DeskflowManager:
         section = parser["internalConfig"]
         columns = max(1, section.getint("numColumns", fallback=5))
         rows = max(1, section.getint("numRows", fallback=3))
-        size = max(15, columns * rows, section.getint(r"screens\\size", fallback=0))
+        size = max(15, columns * rows, section.getint(r"screens\size", fallback=0))
         # Keep unrelated Deskflow entries, but make Mixput's session screens
         # occupy consecutive cells so the generated horizontal links are usable.
         for index in range(1, len(names) + 1):
-            section.pop(rf"screens\\{index}\\name", None)
+            section.pop(rf"screens\{index}\name", None)
         for index, name in enumerate(names, start=1):
-            section[rf"screens\\{index}\\name"] = name
+            section[rf"screens\{index}\name"] = name
             computer_section = f"computer_{name}"
             if not parser.has_section(computer_section):
                 parser.add_section(computer_section)
             parser[computer_section]["name"] = name
         section["numColumns"] = str(max(columns, len(names)))
         section["numRows"] = str(max(rows, (size + columns - 1) // columns))
-        section[r"screens\\size"] = str(max(size, len(names)))
+        section[r"screens\size"] = str(max(size, len(names)))
         with path.open("w", encoding="utf-8") as stream:
             parser.write(stream)
         return path
