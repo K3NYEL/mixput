@@ -226,6 +226,8 @@ class ServerPreferences(tk.Frame):
                     break
                 if event == "pairing_request":
                     self._ask_pairing_request(payload)
+                elif event == "deskflow_metadata":
+                    self._start_deskflow_client(payload)
         except tk.TclError:
             return
         if self.winfo_exists():
@@ -330,10 +332,7 @@ class ServerPreferences(tk.Frame):
         self._publish_state()
 
     def _queue_deskflow_metadata(self, metadata):
-        try:
-            self.after(0, self._start_deskflow_client, metadata)
-        except tk.TclError:
-            pass
+        self._ui_events.put(("deskflow_metadata", metadata))
 
     def _start_deskflow_server(self):
         records = self.server.pairings.list_authorized_clients()
