@@ -10,7 +10,6 @@ from tkinter import messagebox
 
 from app.components import theme
 from app.components.core.barrier_manager import (
-    BARRIER_PORT,
     BarrierError,
     BarrierManager,
     screen_name_for_token,
