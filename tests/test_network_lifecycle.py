@@ -79,27 +79,27 @@ class NetworkLifecycleTests(unittest.TestCase):
             self.assertEqual(client.pairings.device_id, pairings.device_id)
             self.assertTrue(pairing_path.is_file())
 
-    def test_barrier_fingerprint_is_sent_only_through_peer_channel(self):
+    def test_deskflow_fingerprint_is_sent_only_through_peer_channel(self):
         server = NetworkServer.__new__(NetworkServer)
         server._lock = threading.RLock()
         channel = FakeChannel()
         server._peers = {"peer-a": {"channel": channel}}
-        fingerprint = "v2:sha256:" + ":".join(["01"] * 32)
+        fingerprint = "v2:sha256:" + ("01" * 32)
 
-        server.set_barrier_fingerprint(fingerprint)
+        server.set_deskflow_fingerprint(fingerprint)
 
         self.assertEqual(channel.messages[-1], {
             "version": 3,
-            "kind": "barrier_metadata",
+            "kind": "deskflow_metadata",
             "tls_fingerprint": fingerprint,
         })
 
-    def test_barrier_fingerprint_rejects_invalid_values(self):
+    def test_deskflow_fingerprint_rejects_invalid_values(self):
         server = NetworkServer.__new__(NetworkServer)
         server._lock = threading.RLock()
         server._peers = {}
         with self.assertRaises(ValueError):
-            server.set_barrier_fingerprint("invalid")
+            server.set_deskflow_fingerprint("invalid")
 
     def test_client_local_mode_is_sent_to_host(self):
         backend = FakeInputBackend()
