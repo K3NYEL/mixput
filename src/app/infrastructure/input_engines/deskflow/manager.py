@@ -1,453 +1,116 @@
-"""Deskflow 1.27+ process integration for Mixput keyboard/mouse sharing."""
-from __future__ import annotations
+"""Launch and supervise the Deskflow desktop application.
 
-import configparser
+Mixput does not configure Deskflow or participate in its network sessions.
+Deskflow owns discovery, pairing, authentication, ports and topology.
+"""
+from __future__ import annotations
 import os
 import platform
-import re
 import shutil
 import subprocess
 import threading
-import time
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable
 
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
-
-
-DESKFLOW_PORT = 24800
-MIN_DESKFLOW_VERSION = (1, 27, 0)
 FLATPAK_APP_ID = "org.deskflow.deskflow"
-_MAX_COMPUTERS = 4
-_NAME = re.compile(r"[^a-zA-Z0-9_.-]+")
-
 
 class DeskflowError(RuntimeError):
-    """Raised when Deskflow cannot be located, configured, or started."""
-
-
-def _config_directory() -> Path:
-    if os.name == "nt":
-        root = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    elif platform.system() == "Darwin":
-        root = Path.home() / "Library" / "Application Support"
-    else:
-        root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    path = root / "Mixput" / "deskflow"
-    path.mkdir(parents=True, exist_ok=True)
-    try:
-        path.chmod(0o700)
-    except OSError:
-        pass
-    return path
-
-
-def normalize_computer_name(value: str) -> str:
-    name = _NAME.sub("_", str(value).strip()).strip("._-").lower()
-    if not name:
-        raise ValueError("A computer needs a non-empty Deskflow name.")
-    return name[:64]
-
-
-def computer_name_for_token(token: str) -> str:
-    import hashlib
-
-    if not isinstance(token, str) or len(token) < 32:
-        raise ValueError("A valid paired-device secret is required.")
-    try:
-        encoded = token.encode("ascii")
-    except UnicodeEncodeError as error:
-        raise ValueError("The paired-device secret must be ASCII.") from error
-    return "m_" + hashlib.sha256(encoded).hexdigest()[:24]
-
-
-def build_server_config(computer_names: Iterable[str]) -> str:
-    """Build Deskflow's default horizontal screen links for the session."""
-    names = [normalize_computer_name(name) for name in computer_names]
-    if not names:
-        raise ValueError("At least one computer is required.")
-    if len(names) > _MAX_COMPUTERS:
-        raise ValueError("A Mixput session can contain at most four computers.")
-    if len(set(names)) != len(names):
-        raise ValueError("Each computer must have a unique Deskflow name.")
-
-    lines = ["section: links"]
-    for index, name in enumerate(names):
-        lines.append(f"    {name}:")
-        if index > 0:
-            lines.append(f"        left = {names[index - 1]}")
-        if index + 1 < len(names):
-            lines.append(f"        right = {names[index + 1]}")
-    lines.extend(["end", ""])
-    return "\n".join(lines)
-
-
-def _safe_path(path: Path) -> str:
-    return str(path.resolve()).replace("\\", "/")
-
+    """Raised when Deskflow cannot be located or launched."""
 
 class DeskflowManager:
-    """Own exactly one Deskflow core process in either server or client mode."""
-
-    def __init__(self, profile_dir: str | Path | None = None, logger=None):
-        self._custom_profile_dir = profile_dir is not None
-        self.profile_dir = Path(profile_dir) if profile_dir else _config_directory()
-        self.profile_dir.mkdir(parents=True, exist_ok=True)
+    """Launch only the Deskflow GUI process started by this Mixput instance."""
+    def __init__(self, logger=None):
         self.logger = logger or (lambda _message: None)
+        self._process = None
         self._lock = threading.RLock()
-        self._process: subprocess.Popen | None = None
-        self._role: str | None = None
-        self._log_stream = None
-        self._binary: str | None = None
-        self._command_prefix: list[str] | None = None
-
-    def _flatpak_launcher(self) -> str | None:
-        flatpak = shutil.which("flatpak")
-        if not flatpak:
-            return None
-        try:
-            result = subprocess.run(
-                [flatpak, "info", FLATPAK_APP_ID],
-                capture_output=True, text=True, timeout=5, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        return flatpak if result.returncode == 0 else None
-
-    def _deskflow_settings_path(self) -> Path:
-        """Locate Deskflow's own settings file for automatic screen registration."""
-        if self._custom_profile_dir:
-            return self.profile_dir / "Deskflow.conf"
-        if os.name == "nt":
-            roots = (
-                Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow" / "settings",
-                Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow" / "settings",
-                Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming")) / "Deskflow",
-            )
-            candidates = [root / "Deskflow.conf" for root in roots]
-        elif platform.system() == "Darwin":
-            candidates = [Path.home() / "Library" / "Deskflow" / "Deskflow.conf"]
-        else:
-            config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-            flatpak_settings = (
-                Path.home() / ".var" / "app" / FLATPAK_APP_ID
-                / "config" / "Deskflow" / "Deskflow.conf"
-            )
-            native_settings = config_home / "Deskflow" / "Deskflow.conf"
-            if self.find_binary():
-                candidates = [native_settings, Path("/etc/Deskflow/Deskflow.conf")]
-            elif self._flatpak_launcher():
-                return flatpak_settings
-            else:
-                candidates = [native_settings, flatpak_settings, Path("/etc/Deskflow/Deskflow.conf")]
-        return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
-
-    def _ensure_layout_screens(
-        self, computer_names: Iterable[str], settings_path: Path | None = None
-    ) -> Path:
-        """Register session screens in Deskflow without exposing a manual layout editor."""
-        names = [normalize_computer_name(name) for name in computer_names]
-        if not names or len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
-            raise ValueError("Invalid Deskflow screen registration.")
-        # The core is launched with -s <server-settings.conf>, so its screen
-        # grid must be written into that exact settings file.
-        path = Path(settings_path) if settings_path is not None else self._deskflow_settings_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        parser = configparser.ConfigParser(interpolation=None, strict=False)
-        parser.optionxform = str
-        if path.is_file():
-            try:
-                parser.read(path, encoding="utf-8")
-            except (OSError, configparser.Error):
-                parser = configparser.ConfigParser(interpolation=None, strict=False)
-                parser.optionxform = str
-        if not parser.has_section("core"):
-            parser.add_section("core")
-        parser["core"]["coreMode"] = "2"
-        parser["core"]["computerName"] = names[0]
-        if not parser.has_section("internalConfig"):
-            parser.add_section("internalConfig")
-        section = parser["internalConfig"]
-        columns = max(1, section.getint("numColumns", fallback=5))
-        rows = max(1, section.getint("numRows", fallback=3))
-        size = max(15, columns * rows, section.getint(r"screens\size", fallback=0))
-        # Keep unrelated Deskflow entries, but make Mixput's session screens
-        # occupy consecutive cells so the generated horizontal links are usable.
-        for index in range(1, len(names) + 1):
-            section.pop(rf"screens\{index}\name", None)
-        for index, name in enumerate(names, start=1):
-            section[rf"screens\{index}\name"] = name
-            computer_section = f"computer_{name}"
-            if not parser.has_section(computer_section):
-                parser.add_section(computer_section)
-            parser[computer_section]["name"] = name
-        section["numColumns"] = str(max(columns, len(names)))
-        section["numRows"] = str(max(rows, (size + columns - 1) // columns))
-        section[r"screens\size"] = str(max(size, len(names)))
-        with path.open("w", encoding="utf-8") as stream:
-            parser.write(stream)
-        return path
+        self._command = None
 
     @staticmethod
-    def _binary_candidates() -> list[Path]:
+    def _native_candidates():
         if os.name == "nt":
             roots = (
                 Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow",
                 Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow",
                 Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "Deskflow",
             )
-            return [root / "deskflow-core.exe" for root in roots]
+            return [root / "deskflow.exe" for root in roots]
         if platform.system() == "Darwin":
-            return [Path("/Applications/Deskflow.app/Contents/MacOS/deskflow-core")]
-        return [Path("/usr/bin/deskflow-core"), Path("/usr/local/bin/deskflow-core")]
+            return [Path("/Applications/Deskflow.app/Contents/MacOS/Deskflow")]
+        return [Path("/usr/bin/deskflow"), Path("/usr/local/bin/deskflow")]
 
     @classmethod
-    def find_binary(cls) -> str | None:
-        located = shutil.which("deskflow-core")
-        if located:
-            return located
-        return next((str(path) for path in cls._binary_candidates() if path.is_file()), None)
+    def _find_native(cls):
+        for name in ("deskflow", "deskflow.exe"):
+            found = shutil.which(name)
+            if found:
+                return found
+        return next((str(path) for path in cls._native_candidates() if path.is_file()), None)
 
-    def _flatpak_command_prefix(self) -> list[str] | None:
-        flatpak = self._flatpak_launcher()
+    @staticmethod
+    def _find_flatpak():
+        flatpak = shutil.which("flatpak")
         if not flatpak:
             return None
-        return [
-            flatpak, "run", f"--filesystem={_safe_path(self.profile_dir)}:rw",
-            "--command=deskflow-core", FLATPAK_APP_ID,
-        ]
-
-    def availability(self) -> tuple[bool, str]:
-        binary = self.find_binary()
-        command_prefix = [binary] if binary else self._flatpak_command_prefix()
-        if not command_prefix:
-            return False, (
-                "Deskflow 1.27.0 or newer was not found. Install deskflow-core "
-                "or the org.deskflow.deskflow Flatpak."
-            )
         try:
-            result = subprocess.run(
-                [*command_prefix, "--version"],
-                capture_output=True, text=True, timeout=8, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return False, f"Could not run deskflow-core: {error}"
-        output = (result.stdout or "") + "\n" + (result.stderr or "")
-        match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
-        if result.returncode != 0 or not match:
-            return False, "Could not determine the installed Deskflow version."
-        version = tuple(int(part) for part in match.groups())
-        if version < MIN_DESKFLOW_VERSION:
-            return False, "Mixput requires Deskflow 1.27.0 or newer."
-        self._command_prefix = command_prefix
-        self._binary = command_prefix[0]
-        return True, f"Deskflow {'.'.join(map(str, version))} is ready"
+            result = subprocess.run([flatpak, "info", FLATPAK_APP_ID],
+                capture_output=True, text=True, timeout=6, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return flatpak if result.returncode == 0 else None
 
-    def ensure_certificate(self) -> str:
-        """Create a Deskflow-compatible PEM identity and return its SHA-256 fingerprint."""
-        tls_dir = self.profile_dir / "tls"
-        tls_dir.mkdir(parents=True, exist_ok=True)
-        certificate_path = tls_dir / "deskflow.pem"
-        if not certificate_path.is_file():
-            key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-            subject = x509.Name([
-                x509.NameAttribute(NameOID.COMMON_NAME, "Mixput-Deskflow"),
-            ])
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
-            certificate = (
-                x509.CertificateBuilder()
-                .subject_name(subject)
-                .issuer_name(subject)
-                .public_key(key.public_key())
-                .serial_number(x509.random_serial_number())
-                .not_valid_before(now - timedelta(minutes=5))
-                .not_valid_after(now + timedelta(days=3650))
-                .sign(key, hashes.SHA256())
-            )
-            private_pem = key.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.TraditionalOpenSSL,
-                encryption_algorithm=serialization.NoEncryption(),
-            )
-            certificate_path.write_bytes(
-                private_pem + certificate.public_bytes(serialization.Encoding.PEM)
-            )
-            try:
-                certificate_path.chmod(0o600)
-            except OSError:
-                pass
-        try:
-            certificate = x509.load_pem_x509_certificate(certificate_path.read_bytes())
-        except (OSError, ValueError) as error:
-            raise DeskflowError("Could not read Mixput's Deskflow TLS certificate.") from error
-        return "v2:sha256:" + certificate.fingerprint(hashes.SHA256()).hex()
+    def resolve_command(self):
+        native = self._find_native()
+        if native:
+            return [native]
+        flatpak = self._find_flatpak()
+        if flatpak:
+            return [flatpak, "run", FLATPAK_APP_ID]
+        return None
 
-    def trust_fingerprint(self, fingerprint: str, peer_role: str) -> None:
-        """Persist a peer fingerprint only after Mixput's authenticated pairing succeeds."""
-        raw = str(fingerprint).strip().lower()
-        if not re.fullmatch(r"v2:sha256:[0-9a-f]{64}", raw):
-            raise ValueError("Invalid Deskflow SHA-256 fingerprint.")
-        if peer_role not in ("server", "client"):
-            raise ValueError("Peer role must be server or client.")
-        path = self.profile_dir / "tls" / (
-            "trusted-servers" if peer_role == "server" else "trusted-clients"
-        )
+    def availability(self):
+        command = self.resolve_command()
+        if not command:
+            return False, "Deskflow was not found. Install the Deskflow desktop application."
+        self._command = command
+        return True, "Deskflow is installed and ready."
+
+    @property
+    def running(self):
+        return self._process is not None and self._process.poll() is None
+
+    def launch(self):
         with self._lock:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            existing = {
-                line.strip().lower()
-                for line in path.read_text(encoding="ascii").splitlines()
-            } if path.is_file() else set()
-            if raw not in existing:
-                with path.open("a", encoding="ascii") as stream:
-                    stream.write(raw + "\n")
+            if self.running:
+                return True
+            available, reason = self.availability()
+            if not available:
+                raise DeskflowError(reason)
+            options = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, close_fds=True)
+            if os.name == "nt":
+                options["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            else:
+                options["start_new_session"] = True
             try:
-                path.chmod(0o600)
-            except OSError:
-                pass
-
-    def _write_settings(
-        self, role: str, local_name: str, computer_names: Iterable[str] = (),
-        remote_host: str | None = None,
-    ) -> Path:
-        if role not in ("server", "client"):
-            raise ValueError("Deskflow role must be server or client.")
-        local = normalize_computer_name(local_name)
-        certificate = self.profile_dir / "tls" / "deskflow.pem"
-        lines = [
-            "[core]",
-            f"coreMode={'2' if role == 'server' else '1'}",
-            f"computerName={local}",
-            f"port={DESKFLOW_PORT}",
-            "",
-            "[security]",
-            "tlsEnabled=true",
-            "checkPeerFingerprints=true",
-            f"certificate={_safe_path(certificate)}",
-            "",
-            "[log]",
-            f"file={_safe_path(self.profile_dir / (role + '.log'))}",
-            "level=INFO",
-            "toFile=false",
-            "",
-        ]
-        if role == "server":
-            names = [normalize_computer_name(name) for name in computer_names]
-            if local not in names:
-                names.insert(0, local)
-            if len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
-                raise ValueError("Invalid Deskflow computer topology.")
-            config_path = self.profile_dir / "server-links.conf"
-            config_path.write_text(build_server_config(names), encoding="utf-8")
-            lines.extend([
-                "[server]",
-                "externalConfig=true",
-                f"externalConfigFile={_safe_path(config_path)}",
-                "enableClipboard=false",
-                "enableSwitchDelay=true",
-                "switchDelay=250",
-                "",
-            ])
-            for name in names:
-                lines.extend([f"[computer_{name}]", f"name={name}", ""])
-        else:
-            if not remote_host or any(char.isspace() for char in remote_host) or remote_host.startswith("-"):
-                raise ValueError("A valid Deskflow server address is required.")
-            lines.extend(["[client]", f"remoteHost={remote_host}", ""])
-        settings = self.profile_dir / f"{role}-settings.conf"
-        settings.write_text("\n".join(lines), encoding="utf-8")
-        if role == "server":
-            self._ensure_layout_screens(names, settings_path=settings)
-        try:
-            settings.chmod(0o600)
-        except OSError:
-            pass
-        return settings
-
-    def _log_file(self, role: str):
-        if self._log_stream:
-            self._log_stream.close()
-        self._log_stream = (self.profile_dir / f"{role}.log").open("a", encoding="utf-8")
-        return self._log_stream
-
-    def _start(self, role: str, command: list[str]) -> None:
-        available, reason = self.availability()
-        if not available:
-            raise DeskflowError(reason)
-        with self._lock:
-            self.stop()
-            self._log_file(role)
-            self._process = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=self._log_stream,
-                stderr=subprocess.STDOUT, cwd=str(self.profile_dir),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            self._role = role
-            time.sleep(0.35)
-            if self._process.poll() is not None:
+                self._process = subprocess.Popen(self._command, **options)
+            except OSError as error:
                 self._process = None
-                self._role = None
-                raise DeskflowError(
-                    f"Deskflow {role} exited during startup. Check {role}.log."
-                )
-        self.logger(f"Deskflow {role} process started.")
+                raise DeskflowError(f"Could not launch Deskflow: {error}") from error
+        self.logger("Deskflow launched by Mixput.")
+        return True
 
-    def start_server(self, computer_names: Iterable[str], local_computer: str) -> str:
-        with self._lock:
-            available, reason = self.availability()
-            if not available:
-                raise DeskflowError(reason)
-            fingerprint = self.ensure_certificate()
-            settings = self._write_settings("server", local_computer, computer_names)
-            self._start("server", [*self._command_prefix, "server", "-s", str(settings)])
-            return fingerprint
-
-    def start_client(
-        self, server_address: str, local_computer: str, server_fingerprint: str
-    ) -> str:
-        with self._lock:
-            available, reason = self.availability()
-            if not available:
-                raise DeskflowError(reason)
-            self.trust_fingerprint(server_fingerprint, "server")
-            fingerprint = self.ensure_certificate()
-            settings = self._write_settings(
-                "client", local_computer, remote_host=server_address
-            )
-            self._start(
-                "client", [*self._command_prefix, "client", server_address, "-s", str(settings)]
-            )
-            return fingerprint
-
-    def trust_client_fingerprint(self, fingerprint: str) -> None:
-        self.trust_fingerprint(fingerprint, "client")
-
-    def stop(self) -> None:
+    def stop(self):
         with self._lock:
             process, self._process = self._process, None
-            self._role = None
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=2)
-        if self._log_stream:
-            self._log_stream.close()
-            self._log_stream = None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=2)
+        self.logger("Deskflow process launched by Mixput was stopped.")
 
-    @property
-    def server_running(self) -> bool:
-        return self._role == "server" and self._process is not None and self._process.poll() is None
-
-    @property
-    def client_running(self) -> bool:
-        return self._role == "client" and self._process is not None and self._process.poll() is None
-
-    def shutdown(self) -> None:
+    def shutdown(self):
         self.stop()
