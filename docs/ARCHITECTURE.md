@@ -73,6 +73,37 @@ New code should import from **app.infrastructure.input_engines.barrier**. The ol
 
 Deskflow may become another adapter in this directory after its Windows/Linux behavior, command-line interface, TLS model, and unattended process lifecycle have been validated. It is not assumed to be a drop-in replacement for Barrier.
 
+## Current core organization
+
+The existing core modules are grouped by responsibility as follows:
+
+~~~text
+src/app/components/core/
+├── devices/
+│   └── device_info.py
+├── networking/
+│   ├── device_discovery.py
+│   ├── network.py
+│   ├── network_client.py
+│   ├── network_server.py
+│   └── secure_transport.py
+├── pairing/
+│   ├── pairing_handshake.py
+│   └── pairing_store.py
+├── input/
+│   ├── input_backend.py
+│   ├── input_ownership.py
+│   ├── input_protocol.py
+│   └── x11_input_capture.py
+├── updates/
+│   ├── updater.py
+│   └── version.py
+├── diagnostics.py
+└── barrier_manager.py  # temporary compatibility re-export
+~~~
+
+The categories above are organizational boundaries, not a redesign of their behavior. The legacy input package is intentionally kept separate from the active Barrier integration until its remaining call sites and tests can be audited and removed safely. Diagnostics stays at the core root for now because it is a small cross-cutting utility used by multiple categories.
+
 ## Target project structure
 
 This is the intended destination, not a claim that every directory already exists:
