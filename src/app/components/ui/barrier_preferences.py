@@ -73,6 +73,21 @@ class ServerPreferences(tk.Frame):
         self.refresh_network_info()
         self._queue_log(f"[Mixput] Diagnostic log: {log_path()}")
         self.discovery.start()
+        self.after(400, self._auto_start_if_ready)
+
+    def _auto_start_if_ready(self):
+        available, reason = self.manager.availability()
+        if not available:
+            self.status_label.configure(text="Barrier not detected · install it to enable sharing")
+            self._queue_log(f"[Mixput] {reason}")
+            return
+        try:
+            self.manager.ensure_server_certificate()
+        except (BarrierError, OSError, ValueError) as error:
+            self.status_label.configure(text="Barrier setup required · check diagnostics")
+            self._queue_log(f"[Mixput] Automatic startup skipped: {error}")
+            return
+        self.start_server()
 
     def _build(self):
         c = self.colors
