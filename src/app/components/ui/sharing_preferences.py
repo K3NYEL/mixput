@@ -144,6 +144,9 @@ class ServerPreferences(tk.Frame):
         self.stop_button = self._button(actions, "Stop session", self.stop_server)
         self.stop_button.configure(state=tk.DISABLED)
         self.stop_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.transfer_button = self._button(actions, "Transfer control", self.transfer_control)
+        self.transfer_button.configure(state=tk.DISABLED)
+        self.transfer_button.pack(side=tk.LEFT, padx=(8, 0))
         self.layout_button = self._button(
             actions, "Configure screen layout", self.open_deskflow_layout
         )
@@ -215,6 +218,27 @@ class ServerPreferences(tk.Frame):
             padx=12, pady=8, bg=self.colors["bg_main"], fg=self.colors["text_primary"],
             activebackground=self.colors["border"], activeforeground=self.colors["text_primary"],
         )
+
+    def transfer_control(self):
+        """Switch the active desktop in a two-computer Mixput session."""
+        try:
+            if self._role == "server" and self.server.running:
+                transferred = self.server.transfer_control()
+            elif self._role == "client" and self.client.running:
+                transferred = self.client.request_control_transfer()
+            else:
+                transferred = False
+            if not transferred:
+                messagebox.showinfo(
+                    "Transfer control",
+                    "Connect exactly two computers and make sure shared-control mode is enabled.",
+                    parent=self,
+                )
+            return transferred
+        except Exception as error:
+            self._queue_log(f"[Mixput] Control transfer failed: {error}")
+            messagebox.showerror("Transfer control", str(error), parent=self)
+            return False
 
     def open_deskflow_layout(self):
         if self._role != "server":
