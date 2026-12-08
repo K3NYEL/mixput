@@ -48,9 +48,10 @@ def _broadcast_addresses():
 class DeviceDiscovery:
     """Announce this Mixput instance and listen for peers without exposing secrets."""
 
-    def __init__(self, on_devices=None, tcp_port=8080):
+    def __init__(self, on_devices=None, tcp_port=8080, pairing_store=None):
         self.on_devices = on_devices or (lambda devices: None)
-        self.device_id = PairingStore().device_id
+        self.pairings = pairing_store or PairingStore()
+        self.device_id = self.pairings.device_id
         self.device_name = socket.gethostname()[:64]
         self.tcp_port = int(tcp_port)
         self.sharing = False

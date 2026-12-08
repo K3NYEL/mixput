@@ -31,7 +31,10 @@ class PairingStore:
     def __init__(self, path=None):
         self.path = Path(path) if path else _data_directory() / "pairing.json"
         self._lock = threading.RLock()
+        self._identity_created = False
         self._data = self._load()
+        if self._identity_created:
+            self._save()
 
     def _load(self):
         try:
@@ -41,7 +44,8 @@ class PairingStore:
         if not isinstance(data, dict):
             data = {}
         identity = data.get("device_id")
-        if not isinstance(identity, str) or len(identity) != 32:
+        self._identity_created = not isinstance(identity, str) or len(identity) != 32
+        if self._identity_created:
             identity = uuid.uuid4().hex
         clients = data.get("authorized_clients")
         hosts = data.get("paired_hosts")
