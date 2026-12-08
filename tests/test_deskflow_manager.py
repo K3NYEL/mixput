@@ -31,6 +31,29 @@ class DeskflowManagerTests(unittest.TestCase):
         self.assertIn("left = linux", config)
         self.assertNotIn("section: screens", config)
 
+    def test_server_config_uses_deskflow_screen_grid_positions(self):
+        config = build_server_config(
+            ["host", "linux", "workstation"],
+            {
+                "host": (1, 1),
+                "linux": (0, 1),
+                "workstation": (1, 0),
+            },
+        )
+        self.assertIn("left = linux", config)
+        self.assertIn("right = host", config)
+        self.assertIn("up = workstation", config)
+        self.assertNotIn("right = workstation", config)
+
+    def test_manager_registers_screen_names_in_native_deskflow_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            manager._ensure_layout_screens(["host", "client"])
+            self.assertEqual(
+                manager._read_screen_layout(),
+                {"host": (0, 0), "client": (1, 0)},
+            )
+
     def test_server_config_rejects_duplicate_computer_names(self):
         with self.assertRaises(ValueError):
             build_server_config(["same", "same"])
