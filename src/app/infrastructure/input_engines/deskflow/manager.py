@@ -214,6 +214,8 @@ class DeskflowManager:
         self, role: str, local_name: str, computer_names: Iterable[str] = (),
         remote_host: str | None = None,
     ) -> Path:
+        if role not in ("server", "client"):
+            raise ValueError("Deskflow role must be server or client.")
         local = normalize_computer_name(local_name)
         certificate = self.profile_dir / "tls" / "deskflow.pem"
         lines = [
@@ -291,29 +293,31 @@ class DeskflowManager:
         self.logger(f"Deskflow {role} process started.")
 
     def start_server(self, computer_names: Iterable[str], local_computer: str) -> str:
-        available, reason = self.availability()
-        if not available:
-            raise DeskflowError(reason)
-        fingerprint = self.ensure_certificate()
-        settings = self._write_settings("server", local_computer, computer_names)
-        self._start("server", [self._binary, "server", "-s", str(settings)])
-        return fingerprint
+        with self._lock:
+            available, reason = self.availability()
+            if not available:
+                raise DeskflowError(reason)
+            fingerprint = self.ensure_certificate()
+            settings = self._write_settings("server", local_computer, computer_names)
+            self._start("server", [self._binary, "server", "-s", str(settings)])
+            return fingerprint
 
     def start_client(
         self, server_address: str, local_computer: str, server_fingerprint: str
     ) -> str:
-        available, reason = self.availability()
-        if not available:
-            raise DeskflowError(reason)
-        self.trust_fingerprint(server_fingerprint, "server")
-        fingerprint = self.ensure_certificate()
-        settings = self._write_settings(
-            "client", local_computer, remote_host=server_address
-        )
-        self._start(
-            "client", [self._binary, "client", server_address, "-s", str(settings)]
-        )
-        return fingerprint
+        with self._lock:
+            available, reason = self.availability()
+            if not available:
+                raise DeskflowError(reason)
+            self.trust_fingerprint(server_fingerprint, "server")
+            fingerprint = self.ensure_certificate()
+            settings = self._write_settings(
+                "client", local_computer, remote_host=server_address
+            )
+            self._start(
+                "client", [self._binary, "client", server_address, "-s", str(settings)]
+            )
+            return fingerprint
 
     def trust_client_fingerprint(self, fingerprint: str) -> None:
         self.trust_fingerprint(fingerprint, "client")
