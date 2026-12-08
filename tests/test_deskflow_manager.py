@@ -29,7 +29,6 @@ class DeskflowManagerTests(unittest.TestCase):
         self.assertIn("left = host", config)
         self.assertIn("right = workstation", config)
         self.assertIn("left = linux", config)
-        self.assertIn("enableClipboard = false", config)
         self.assertNotIn("section: screens", config)
 
     def test_server_config_rejects_duplicate_computer_names(self):
@@ -84,6 +83,8 @@ class DeskflowManagerTests(unittest.TestCase):
             topology = (Path(directory) / "server.conf").read_text(encoding="utf-8")
             self.assertIn("coreMode=2", text)
             self.assertIn("[server]", text)
+            self.assertIn("enableClipboard=false", text)
+            self.assertIn("enableSwitchDelay=true", text)
             self.assertIn("externalConfig=true", text)
             self.assertIn("[computer_client]", text)
             self.assertIn("name=client", text)
