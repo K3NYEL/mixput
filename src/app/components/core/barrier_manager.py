@@ -53,7 +53,11 @@ def screen_name_for_token(token: str) -> str:
     """Derive a non-discoverable Barrier screen name from a paired session secret."""
     if not isinstance(token, str) or len(token) < 32:
         raise ValueError("A valid paired-device secret is required.")
-    return "m_" + hashlib.sha256(token.encode("ascii")).hexdigest()[:24]
+    try:
+        encoded = token.encode("ascii")
+    except UnicodeEncodeError as error:
+        raise ValueError("The paired-device secret must be ASCII.") from error
+    return "m_" + hashlib.sha256(encoded).hexdigest()[:24]
 
 
 def build_server_config(screen_names: Iterable[str]) -> str:
@@ -213,6 +217,8 @@ class BarrierManager:
         if not available:
             raise BarrierError(reason)
         names = [normalize_screen_name(name) for name in screen_names]
+        if not names and not local_screen:
+            raise ValueError("At least one screen is required.")
         local = normalize_screen_name(local_screen or names[0])
         if local not in names:
             names.insert(0, local)
