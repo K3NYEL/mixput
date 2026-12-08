@@ -93,8 +93,8 @@ class DeskflowManagerTests(unittest.TestCase):
             self.assertIn("left = host", topology)
 
             deskflow_settings = (Path(directory) / "Deskflow.conf").read_text(encoding="utf-8")
-            self.assertIn(r"screens\\1\\name = host", deskflow_settings)
-            self.assertIn(r"screens\\2\\name = client", deskflow_settings)
+            self.assertIn(r"screens\1\name = host", deskflow_settings)
+            self.assertIn(r"screens\2\name = client", deskflow_settings)
 
     @patch(
         "app.infrastructure.input_engines.deskflow.manager.shutil.which",
