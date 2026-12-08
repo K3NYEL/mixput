@@ -287,8 +287,19 @@ class ServerPreferences(tk.Frame):
 
     def _start_barrier_server(self):
         records = self.server.pairings.list_authorized_clients()
+        records_by_id = {record.get("id"): record for record in records}
+        connected_ids = [
+            device.get("id")
+            for device in self.server.connected_devices[1:]
+            if device.get("id") in records_by_id
+        ]
+        ordered_records = [records_by_id[device_id] for device_id in connected_ids]
+        ordered_records.extend(
+            record for record in records
+            if record.get("id") not in set(connected_ids)
+        )
         screen_names = [self.host_screen]
-        for record in records[:3]:
+        for record in ordered_records[:3]:
             try:
                 screen_names.append(screen_name_for_token(record.get("token", "")))
             except ValueError:
