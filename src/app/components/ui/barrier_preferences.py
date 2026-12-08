@@ -553,7 +553,8 @@ class ServerPreferences(tk.Frame):
         if getattr(self, "_shutdown", False):
             return
         self._shutdown = True
-        self.discovery.stop()
+        if self._owns_discovery:
+            self.discovery.stop()
         self.client.disconnect()
         self.server.stop()
         self.manager.shutdown()
