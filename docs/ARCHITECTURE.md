@@ -69,7 +69,7 @@ src/app/infrastructure/
         └── manager.py
 ~~~
 
-Mixput requires Deskflow 1.27.0 or newer and launches deskflow-core in either server or client mode. Do not reintroduce the retired Barrier adapter or its TLS handling.
+Mixput requires Deskflow 1.27.0 or newer and launches deskflow-core in either server or client mode. Do not reintroduce the retired input-engine adapter or its TLS handling.
 
 ## Current core organization
 
@@ -181,7 +181,7 @@ Invariants:
 
 ## Incremental refactoring plan
 
-1. **Separate the external engine integration** — completed by adding **infrastructure/input_engines/deskflow** and replacing the retired Barrier-specific process manager.
+1. **Separate the external engine integration** — completed by adding **infrastructure/input_engines/deskflow** and replacing the retired legacy input-engine process manager.
 2. **Extract session orchestration** from **ServerPreferences** into a Tk-independent application service. Keep the current UI and callbacks working during this step.
 3. **Separate presentation pages** from the large **components.py** module. Keep one composition root responsible for constructing services and pages.
 4. **Define an input-engine port** after the Deskflow adapter has been validated on Windows and Linux X11.
