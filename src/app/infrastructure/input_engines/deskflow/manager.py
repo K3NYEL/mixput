@@ -287,15 +287,40 @@ class DeskflowManager:
                 )
             command = [flatpak, "run", FLATPAK_APP_ID]
 
+        if command[0].endswith("flatpak"):
+            command = [
+                command[0], "run", "--command=deskflow", FLATPAK_APP_ID
+            ]
+
+        log_path = self.profile_dir / "deskflow-gui.log"
         try:
-            subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, cwd=str(settings_path.parent),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            with log_path.open("a", encoding="utf-8") as log_stream:
+                process = subprocess.Popen(
+                    command, stdin=subprocess.DEVNULL, stdout=log_stream,
+                    stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    start_new_session=(os.name != "nt"),
+                )
+            time.sleep(0.25)
+            return_code = process.poll()
+            if return_code not in (None, 0):
+                detail = ""
+                try:
+                    detail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                except OSError:
+                    pass
+                raise DeskflowError(
+                    "Deskflow's graphical application exited immediately "
+                    f"(code {return_code}). See {log_path}. {detail}".strip()
+                )
         except OSError as error:
-            raise DeskflowError(f"Could not launch Deskflow's layout editor: {error}") from error
-        self.logger(f"Opened Deskflow layout editor with: {command[0]}")
+            raise DeskflowError(
+                f"Could not launch Deskflow's layout editor: {error}"
+            ) from error
+        self.logger(
+            f"Deskflow GUI launch requested: {' '.join(command)}. "
+            f"Launcher output: {log_path}"
+        )
         return True
 
     @staticmethod
