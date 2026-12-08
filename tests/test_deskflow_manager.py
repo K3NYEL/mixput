@@ -1,0 +1,108 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.infrastructure.input_engines.deskflow.manager import (
+    DeskflowManager,
+    build_server_config,
+    computer_name_for_token,
+    normalize_computer_name,
+)
+
+
+class DeskflowManagerTests(unittest.TestCase):
+    def test_computer_names_are_normalized(self):
+        self.assertEqual(
+            normalize_computer_name("Monte Laptop / Windows"),
+            "monte_laptop_windows",
+        )
+
+    def test_computer_name_is_derived_from_pairing_secret(self):
+        token = "a" * 44
+        self.assertEqual(computer_name_for_token(token), computer_name_for_token(token))
+        self.assertNotEqual(computer_name_for_token(token), computer_name_for_token("b" * 44))
+        self.assertTrue(computer_name_for_token(token).startswith("m_"))
+
+    def test_server_config_creates_horizontal_links(self):
+        config = build_server_config(["host", "linux", "workstation"])
+        self.assertIn("right = linux", config)
+        self.assertIn("left = host", config)
+        self.assertIn("right = workstation", config)
+        self.assertIn("left = linux", config)
+        self.assertIn("enableClipboard = false", config)
+        self.assertNotIn("section: screens", config)
+
+    def test_server_config_rejects_duplicate_computer_names(self):
+        with self.assertRaises(ValueError):
+            build_server_config(["same", "same"])
+
+    def test_server_config_rejects_more_than_four_computers(self):
+        with self.assertRaises(ValueError):
+            build_server_config(["one", "two", "three", "four", "five"])
+
+    def test_server_config_requires_a_computer(self):
+        with self.assertRaises(ValueError):
+            build_server_config([])
+
+    def test_certificate_is_created_and_fingerprinted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            fingerprint = manager.ensure_certificate()
+            self.assertRegex(fingerprint, r"^v2:sha256:[0-9a-f]{64}$")
+            self.assertTrue((Path(directory) / "tls" / "deskflow.pem").is_file())
+
+    def test_trusted_server_and_client_fingerprints_are_persisted(self):
+        fingerprint = "v2:sha256:" + ("ab" * 32)
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            manager.trust_fingerprint(fingerprint, "server")
+            manager.trust_fingerprint(fingerprint, "server")
+            manager.trust_client_fingerprint(fingerprint)
+            tls = Path(directory) / "tls"
+            self.assertEqual(
+                (tls / "trusted-servers").read_text(encoding="ascii").splitlines(),
+                [fingerprint],
+            )
+            self.assertEqual(
+                (tls / "trusted-clients").read_text(encoding="ascii").splitlines(),
+                [fingerprint],
+            )
+
+    def test_trust_rejects_invalid_fingerprints_and_roles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            with self.assertRaises(ValueError):
+                manager.trust_fingerprint("not-a-fingerprint", "server")
+            with self.assertRaises(ValueError):
+                manager.trust_fingerprint("v2:sha256:" + ("01" * 32), "unknown")
+
+    def test_server_settings_reference_the_external_topology(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            settings = manager._write_settings("server", "host", ["host", "client"])
+            text = settings.read_text(encoding="utf-8")
+            topology = (Path(directory) / "server.conf").read_text(encoding="utf-8")
+            self.assertIn("coreMode=2", text)
+            self.assertIn("[server]", text)
+            self.assertIn("externalConfig=true", text)
+            self.assertIn("[computer_client]", text)
+            self.assertIn("name=client", text)
+            self.assertIn("right = client", topology)
+            self.assertIn("left = host", topology)
+
+    def test_client_settings_use_the_selected_server(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DeskflowManager(profile_dir=Path(directory))
+            settings = manager._write_settings(
+                "client", "private-client-name", remote_host="192.168.0.100"
+            )
+            text = settings.read_text(encoding="utf-8")
+            self.assertIn("coreMode=1", text)
+            self.assertIn("computerName=private-client-name", text)
+            self.assertIn("[client]", text)
+            self.assertIn("remoteHost=192.168.0.100", text)
+            self.assertIn("checkPeerFingerprints=true", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
