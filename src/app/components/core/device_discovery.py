@@ -52,6 +52,8 @@ class DeviceDiscovery:
         self.on_devices = on_devices or (lambda devices: None)
         self.device_id = PairingStore().device_id
         self.device_name = socket.gethostname()[:64]
+        self.screen_name = f"mixput_{self.device_id[:8]}"
+        self.tls_fingerprint = ""
         self.tcp_port = int(tcp_port)
         self.sharing = False
         self.running = False
@@ -71,17 +73,20 @@ class DeviceDiscovery:
             self._thread.start()
         return True
 
-    def set_endpoint(self, tcp_port=None, sharing=None):
+    def set_endpoint(self, tcp_port=None, sharing=None, tls_fingerprint=None):
         with self._lock:
             if tcp_port is not None:
                 self.tcp_port = int(tcp_port)
             if sharing is not None:
                 self.sharing = bool(sharing)
+            if tls_fingerprint is not None:
+                self.tls_fingerprint = str(tls_fingerprint).upper()
 
     def _packet(self):
         with self._lock:
             port = self.tcp_port
             sharing = self.sharing
+            fingerprint = self.tls_fingerprint
         return json.dumps(
             {
                 "app": "mixput",
@@ -89,8 +94,10 @@ class DeviceDiscovery:
                 "type": "announce",
                 "device_id": self.device_id,
                 "name": self.device_name,
+                "screen_name": self.screen_name,
                 "port": port,
                 "sharing": sharing,
+                "tls_fingerprint": fingerprint,
             },
             separators=(",", ":"),
         ).encode("utf-8")
@@ -168,6 +175,8 @@ class DeviceDiscovery:
         name = message.get("name")
         port = message.get("port")
         sharing = message.get("sharing")
+        screen_name = message.get("screen_name")
+        fingerprint = message.get("tls_fingerprint", "")
         if (
             not isinstance(device_id, str)
             or len(device_id) != 32
@@ -178,6 +187,17 @@ class DeviceDiscovery:
             or isinstance(port, bool)
             or not 1 <= port <= 65535
             or not isinstance(sharing, bool)
+            or (screen_name is not None and (
+                not isinstance(screen_name, str)
+                or not screen_name
+                or len(screen_name) > 64
+                or any(char.isspace() for char in screen_name)
+            ))
+            or (fingerprint and (
+                not isinstance(fingerprint, str)
+                or len(fingerprint) != 59
+                or any(char not in "0123456789ABCDEF:" for char in fingerprint.upper())
+            ))
         ):
             return
 
@@ -191,6 +211,8 @@ class DeviceDiscovery:
         self._peers[device_id] = {
             "id": device_id,
             "name": name[:64],
+            "screen_name": screen_name or f"mixput_{device_id[:8]}",
+            "tls_fingerprint": fingerprint.upper() if fingerprint else "",
             "ip": source_ip,
             "port": port,
             "sharing": sharing,
@@ -204,6 +226,8 @@ class DeviceDiscovery:
                 {
                     "id": peer["id"],
                     "name": peer["name"],
+                    "screen_name": peer["screen_name"],
+                    "tls_fingerprint": peer["tls_fingerprint"],
                     "ip": peer["ip"],
                     "port": peer["port"],
                     "sharing": peer["sharing"],
