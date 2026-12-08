@@ -239,8 +239,15 @@ class ServerPreferences(tk.Frame):
         with self._auto_lock:
             if self._auto_peer_id == peer["id"] and self._auto_endpoint == endpoint:
                 return
+            previous_peer = self._auto_peer_id
             self._auto_peer_id = peer["id"]
             self._auto_endpoint = endpoint
+        if previous_peer is not None or self.client.running or (
+            self.client._thread and self.client._thread.is_alive()
+        ):
+            self.client.disconnect()
+            self.manager.stop_client()
+            self._barrier_client_endpoint = None
         self.manager.stop_server()
         self._barrier_server_screens = ()
         self._queue_log(f'[Mixput] Connecting securely to {peer.get("name", "computer")}…')
