@@ -1,3 +1,0 @@
-Get-ChildItem "C:\Program Files\OpenSSL-Win64" -Recurse -File |
-Where-Object { $_.Extension -in ".cfg", ".cnf" } |
-Select-Object -ExpandProperty FullName
