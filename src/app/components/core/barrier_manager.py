@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import psutil
 import re
 import shutil
 import socket
@@ -244,6 +245,46 @@ class BarrierManager:
         finally:
             probe.close()
 
+    def _stop_orphaned_profile_servers(self) -> None:
+        """Stop only Barrier servers launched with this exact Mixput profile."""
+        expected_profile = os.path.normcase(os.path.abspath(str(self.profile_dir)))
+        for process in psutil.process_iter(["name", "cmdline"]):
+            try:
+                process_name = Path(process.info.get("name") or "").stem.lower()
+                if process_name != "barriers":
+                    continue
+                command = process.info.get("cmdline") or []
+                profile_argument = None
+                for index, argument in enumerate(command):
+                    if argument == "--profile-dir" and index + 1 < len(command):
+                        profile_argument = command[index + 1]
+                        break
+                    if argument.startswith("--profile-dir="):
+                        profile_argument = argument.split("=", 1)[1]
+                        break
+                if not profile_argument:
+                    continue
+                actual_profile = os.path.normcase(os.path.abspath(profile_argument))
+                if actual_profile != expected_profile:
+                    continue
+
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except psutil.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+                self.logger(
+                    f"Stopped an orphaned Barrier server for profile {self.profile_dir}."
+                )
+            except (psutil.NoSuchProcess, psutil.ZombieProcess):
+                continue
+            except psutil.AccessDenied as error:
+                raise BarrierError(
+                    "Mixput found an old Barrier server for this profile but cannot stop it. "
+                    "Close that Mixput/Barrier session and try again."
+                ) from error
+
     def start_server(self, screen_names: Iterable[str], local_screen: str | None = None) -> str:
         available, reason = self.availability()
         if not available:
@@ -267,6 +308,7 @@ class BarrierManager:
 
         with self._lock:
             self.stop_server()
+            self._stop_orphaned_profile_servers()
             self._assert_port_available()
             command = [
                 self.find_binary("barriers"), "--no-daemon", "--restart", "--enable-crypto",
