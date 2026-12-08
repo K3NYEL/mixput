@@ -256,8 +256,49 @@ class App(tk.Canvas):
             self._append_chat_message(message)
 
         devices = self._page("devices")
+        devices_scrollbar = ttk.Scrollbar(devices, orient="vertical")
+        devices_canvas = tk.Canvas(
+            devices, bg=c["bg_main"], highlightthickness=0,
+            yscrollcommand=devices_scrollbar.set,
+        )
+        devices_scrollbar.configure(command=devices_canvas.yview)
+        devices_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        devices_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        devices_content = tk.Frame(devices_canvas, bg=c["bg_main"])
+        devices_window = devices_canvas.create_window(
+            (0, 0), window=devices_content, anchor="nw"
+        )
+        devices_content.bind(
+            "<Configure>",
+            lambda _event: devices_canvas.configure(
+                scrollregion=devices_canvas.bbox("all")
+            ),
+        )
+        devices_canvas.bind(
+            "<Configure>",
+            lambda event: devices_canvas.itemconfigure(
+                devices_window, width=event.width
+            ),
+        )
+
+        def scroll_devices(event):
+            if self.current_page != "devices":
+                return
+            if getattr(event, "num", None) == 4:
+                devices_canvas.yview_scroll(-3, "units")
+            elif getattr(event, "num", None) == 5:
+                devices_canvas.yview_scroll(3, "units")
+            elif getattr(event, "delta", 0):
+                devices_canvas.yview_scroll(
+                    -int(event.delta / 120) or (-1 if event.delta > 0 else 1),
+                    "units",
+                )
+
+        devices_canvas.bind_all("<MouseWheel>", scroll_devices)
+        devices_canvas.bind_all("<Button-4>", scroll_devices)
+        devices_canvas.bind_all("<Button-5>", scroll_devices)
         self._heading(
-            devices, "Devices & network",
+            devices_content, "Devices & network",
             "Network and system information for this computer.",
         )
         interface, ip_address = get_active_network_info()
@@ -269,7 +310,7 @@ class App(tk.Canvas):
         )
         for label, value in details:
             row = tk.Frame(
-                devices, bg=c["bg_secondary"],
+                devices_content, bg=c["bg_secondary"],
                 highlightbackground=c["border"], highlightthickness=1,
             )
             row.pack(fill=tk.X, pady=4)
@@ -282,7 +323,7 @@ class App(tk.Canvas):
                 bg=c["bg_secondary"], fg=c["text_primary"],
             ).pack(anchor=tk.W, padx=13, pady=(0, 9))
 
-        discovered = tk.Frame(devices, bg=c["bg_main"])
+        discovered = tk.Frame(devices_content, bg=c["bg_main"])
         discovered.pack(fill=tk.BOTH, expand=True, pady=(16, 0))
         tk.Label(
             discovered, text="Mixput devices on this network",
