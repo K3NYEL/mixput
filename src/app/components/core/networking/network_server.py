@@ -24,12 +24,13 @@ MAX_CHAT_LENGTH = 1000
 
 class NetworkServer:
     def __init__(self, on_log=None, on_status=None, on_pairing_request=None,
-                 on_chat=None, on_devices=None, pairing_store=None):
+                 on_chat=None, on_devices=None, pairing_store=None, on_deskflow_fingerprint=None):
         self.on_log = on_log or (lambda message: None)
         self.on_status = on_status or (lambda status: None)
         self.on_pairing_request = on_pairing_request or (lambda request: None)
         self.on_chat = on_chat or (lambda message: None)
         self.on_devices = on_devices or (lambda devices: None)
+        self.on_deskflow_fingerprint = on_deskflow_fingerprint or (lambda fingerprint: None)
         self.pairings = pairing_store or PairingStore()
         self.running = False
         self._server_socket = None
@@ -43,7 +44,7 @@ class NetworkServer:
         self._ownership = InputOwnership("host")
         self._local_mode = False
         self._host_name = socket.gethostname()[:64]
-        self._barrier_fingerprint = ""
+        self._deskflow_fingerprint = ""
 
     @property
     def _control_owner(self):
@@ -87,24 +88,24 @@ class NetworkServer:
             backend.on_edge = self._on_local_edge
             backend.on_toggle_local = self.toggle_local_mode
 
-    def set_barrier_fingerprint(self, fingerprint):
-        """Send Barrier's TLS identity only over already authenticated peer channels."""
+    def set_deskflow_fingerprint(self, fingerprint):
+        """Send Deskflow TLS identity only over an authenticated Mixput channel."""
         import re
 
         raw = str(fingerprint).strip()
         match = re.fullmatch(
-            r"v2:sha256:((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})",
+            r"v2:sha256:([0-9A-Fa-f]{64})",
             raw, re.IGNORECASE,
         )
         if not match:
-            raise ValueError("Invalid Barrier SHA-256 certificate fingerprint.")
-        value = "v2:sha256:" + match.group(1).upper()
+            raise ValueError("Invalid Deskflow SHA-256 certificate fingerprint.")
+        value = "v2:sha256:" + match.group(1).lower()
         with self._lock:
-            self._barrier_fingerprint = value
+            self._deskflow_fingerprint = value
             peers = list(self._peers.values())
         message = {
             "version": PROTOCOL_VERSION,
-            "kind": "barrier_metadata",
+            "kind": "deskflow_metadata",
             "tls_fingerprint": value,
         }
         for peer in peers:
@@ -515,6 +516,12 @@ class NetworkServer:
             hello = channel.receive()
             if not hello or hello.get("version") != PROTOCOL_VERSION or hello.get("kind") != "hello":
                 raise ProtocolError("Invalid peer handshake.")
+            client_fingerprint = hello.get("deskflow_fingerprint")
+            if not isinstance(client_fingerprint, str) or not __import__("re").fullmatch(
+                r"v2:sha256:[0-9a-f]{64}", client_fingerprint
+            ):
+                raise ProtocolError("The peer did not provide a valid Deskflow TLS identity.")
+            self.on_deskflow_fingerprint(client_fingerprint)
             with self._lock:
                 index = len(self._peers) + 1
                 peer = {"id": client_id, "name": (name.strip() if 'name' in locals() else self.pairings.get_authorized_client(client_id)["name"]),
@@ -526,7 +533,7 @@ class NetworkServer:
             channel.send({"version": PROTOCOL_VERSION, "kind": "hello_ack"})
             self._send_state(peer, devices, owner)
             with self._lock:
-                fingerprint = self._barrier_fingerprint
+                fingerprint = self._deskflow_fingerprint
             if fingerprint:
                 channel.send({
                     "version": PROTOCOL_VERSION,
