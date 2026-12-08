@@ -80,13 +80,7 @@ def build_server_config(computer_names: Iterable[str]) -> str:
             lines.append(f"        left = {names[index - 1]}")
         if index < len(names) - 1:
             lines.append(f"        right = {names[index + 1]}")
-    lines.extend([
-        "end", "", "section: options",
-        "    enableClipboard = false",
-        "    enableSwitchDelay = true",
-        "    switchDelay = 250",
-        "end", "",
-    ])
+    lines.extend(["end", ""])
     return "\n".join(lines)
 
 
@@ -248,6 +242,8 @@ class DeskflowManager:
                 "externalConfig=true",
                 f"externalConfigFile={_safe_path(config_path)}",
                 "enableClipboard=false",
+                "enableSwitchDelay=true",
+                "switchDelay=250",
                 "",
             ])
             for name in names:
