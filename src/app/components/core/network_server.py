@@ -491,6 +491,9 @@ class NetworkServer:
                     send_control(connection, {"type": "pair_denied", "version": PAIRING_VERSION, "reason": "server_full"})
                     return
                 self.on_status("pairing")
+                # The approval dialog may remain open for up to 60 seconds.
+                # Keep the socket alive long enough to return the decision.
+                connection.settimeout(65.0)
                 approved = self._request_approval({"device_id": client_id, "name": name.strip(), "ip": address[0]})
                 if not approved or not self.running:
                     send_control(connection, {"type": "pair_denied", "version": PAIRING_VERSION})
@@ -504,6 +507,7 @@ class NetworkServer:
                     "host_id": self.pairings.device_id, "host_name": self._host_name,
                     "public_key": public_text, "nonce": nonce, "ciphertext": ciphertext})
                 channel = SecureChannel(connection, token)
+            connection.settimeout(8.0)
             with self._lock:
                 if not self.running or len(self._peers) >= MAX_DEVICES - 1 or client_id in self._peers:
                     raise ProtocolError("The Mixput server is full or this device is already connected.")
