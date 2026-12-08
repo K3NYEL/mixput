@@ -29,11 +29,13 @@ class ServerPreferences(tk.Frame):
         self.colors = theme.CURRENT_THEME
         super().__init__(parent, bg=self.colors["bg_secondary"])
         self.manager = BarrierManager(logger=self._queue_log)
-        self.host_screen = f"mixput_{PairingStore().device_id[:8]}"
+        self.pairings = discovery.pairings if discovery is not None else PairingStore()
+        self.host_screen = f"mixput_{self.pairings.device_id[:8]}"
         self._owns_discovery = discovery is None
         self.discovery = discovery or DeviceDiscovery(
             on_devices=self._queue_discovered_devices,
             tcp_port=8080,
+            pairing_store=self.pairings,
         )
         self.server = NetworkServer(
             on_log=self._queue_log,
@@ -41,6 +43,7 @@ class ServerPreferences(tk.Frame):
             on_pairing_request=self._queue_pairing_request,
             on_chat=self._queue_chat,
             on_devices=self._queue_server_devices,
+            pairing_store=self.pairings,
         )
         self.client = NetworkClient(
             on_message=self._queue_log,
@@ -48,6 +51,7 @@ class ServerPreferences(tk.Frame):
             on_chat=self._queue_chat,
             on_session=self._queue_session,
             on_barrier_metadata=self._queue_barrier_metadata,
+            pairing_store=self.pairings,
         )
         self._discovered_devices = []
         self._auto_peer_id = None
