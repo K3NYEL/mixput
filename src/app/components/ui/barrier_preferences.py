@@ -53,6 +53,8 @@ class ServerPreferences(tk.Frame):
         self._auto_peer_id = None
         self._auto_endpoint = None
         self._auto_lock = threading.RLock()
+        self._approved_hosts = set()
+        self._rejected_hosts = set()
         self._sharing_enabled = False
         self._is_coordinator = False
         self._server_status = "stopped"
@@ -236,6 +238,34 @@ class ServerPreferences(tk.Frame):
         self._is_coordinator = False
         peer = coordinator["device"]
         endpoint = (peer["ip"], int(peer.get("port", 8080)))
+        peer_id = peer["id"]
+        if peer_id in self._rejected_hosts:
+            return
+        saved_host = self.client.pairings.get_host(*endpoint)
+        if saved_host and saved_host.get("host_id") != peer_id:
+            approved_change = messagebox.askyesno(
+                "Computer identity changed",
+                f'{peer.get("name", "Computer")} at {endpoint[0]} has a different Mixput identity '
+                "from the computer previously paired at this address.\n\n"
+                "Approve pairing with this new identity?",
+                parent=self.winfo_toplevel(),
+            )
+            if not approved_change:
+                self._rejected_hosts.add(peer_id)
+                return
+            self.client.pairings.forget_host(*endpoint)
+            saved_host = None
+        if not saved_host and peer_id not in self._approved_hosts:
+            approved_host = messagebox.askyesno(
+                "Connect to computer",
+                f'Connect to {peer.get("name", "Computer")} ({endpoint[0]})?\n\n'
+                "The coordinator will also ask you to approve this computer.",
+                parent=self.winfo_toplevel(),
+            )
+            if not approved_host:
+                self._rejected_hosts.add(peer_id)
+                return
+            self._approved_hosts.add(peer_id)
         with self._auto_lock:
             if self._auto_peer_id == peer["id"] and self._auto_endpoint == endpoint:
                 return
@@ -251,7 +281,7 @@ class ServerPreferences(tk.Frame):
         self.manager.stop_server()
         self._barrier_server_screens = ()
         self._queue_log(f'[Mixput] Connecting securely to {peer.get("name", "computer")}…')
-        if not self.client.connect(*endpoint):
+        if not self.client.connect(*endpoint, expected_host_id=peer_id):
             with self._auto_lock:
                 self._auto_peer_id = None
                 self._auto_endpoint = None
@@ -376,6 +406,7 @@ class ServerPreferences(tk.Frame):
             messagebox.showinfo("Mixput", "The sharing service is already starting or stopping.", parent=self)
             return
         self._sharing_enabled = True
+        self._rejected_hosts.clear()
         self._server_status = "listening"
         self.discovery.set_endpoint(tcp_port=8080, sharing=True)
         self.discovery.start()
