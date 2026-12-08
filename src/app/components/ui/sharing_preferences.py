@@ -81,8 +81,6 @@ class ServerPreferences(tk.Frame):
         self.on_sharing_changed = lambda sharing, port: None
         self.role_var = tk.StringVar(value="server")
         self._role = "server"
-        self._deskflow_server_screens = ()
-        self._deskflow_client_endpoint = None
         self._build()
         self._ui_poll_id = self.after(40, self._drain_ui_events)
         self.refresh_network_info()
@@ -147,10 +145,11 @@ class ServerPreferences(tk.Frame):
         self.diagnostics_button = self._button(actions, "Open diagnostics", self.open_diagnostics)
         self.diagnostics_button.pack(side=tk.RIGHT)
 
-        tk.Label(
+        self.devices_heading = tk.Label(
             self, text="Computers in this session", font=("Arial", 10, "bold"),
             bg=c["bg_secondary"], fg=c["text_primary"],
-        ).pack(anchor=tk.W, padx=14, pady=(4, 6))
+        )
+        self.devices_heading.pack(anchor=tk.W, padx=14, pady=(4, 6))
         self.devices_list = tk.Listbox(
             self, height=5, relief=tk.FLAT, borderwidth=0,
             bg=c["bg_main"], fg=c["text_primary"],
@@ -263,6 +262,9 @@ class ServerPreferences(tk.Frame):
             self.role_var.set(self._role)
             return
         self._role = self.role_var.get()
+        self.devices_heading.configure(
+            text="Computers in this session" if self._role == "server" else "Available servers"
+        )
         self.start_button.configure(text="Start server" if self._role == "server" else "Connect as client")
         self.status_label.configure(
             text=("Server mode selected · this computer will share its input"
@@ -511,7 +513,6 @@ class ServerPreferences(tk.Frame):
     def stop_server(self):
         self._sharing_enabled = False
         self._is_coordinator = False
-        self._coordinator_log_emitted = False
         self.discovery.set_endpoint(sharing=False)
         self.client.disconnect()
         self.server.stop()
