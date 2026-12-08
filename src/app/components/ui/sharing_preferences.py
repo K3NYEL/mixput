@@ -65,8 +65,9 @@ class ServerPreferences(tk.Frame):
             self.discovery.on_devices = notify_both
         self._discovered_devices = []
         self._sharing_enabled = False
-        self._is_coordinator = False
+        self._is_server = False
         self._server_status = "stopped"
+        self._deskflow_error = None
         self._client_status = "disconnected"
         self._active_port = 8080
         self._deskflow_client_endpoint = None
@@ -218,6 +219,8 @@ class ServerPreferences(tk.Frame):
                     self._start_deskflow_client(payload)
                 elif event == "discovered_devices":
                     self._apply_discovered_devices(payload)
+                elif event == "deskflow_server_error":
+                    self._apply_deskflow_server_error(payload)
         except tk.TclError:
             return
         if self.winfo_exists():
@@ -354,12 +357,29 @@ class ServerPreferences(tk.Frame):
         names = self._authorized_deskflow_names(client_id)
         if self.manager.server_running and names == self._deskflow_server_screens:
             return
-        self.manager.start_server(names, local_computer=self.host_screen)
+        try:
+            self.manager.start_server(names, local_computer=self.host_screen)
+        except (DeskflowError, OSError, ValueError) as error:
+            self._ui_events.put(("deskflow_server_error", str(error)))
+            raise
         self._deskflow_server_screens = names
+        self._deskflow_error = None
+        self._server_status = "connected"
         self._queue_log("[Mixput] Deskflow topology updated for an authenticated client.")
+
+    def _apply_deskflow_server_error(self, message):
+        self._deskflow_error = message
+        self._server_status = "error"
+        self._queue_log(f"[Mixput] Deskflow server error: {message}")
+        self._publish_state()
 
     def _start_deskflow_server(self):
         computer_names = self._authorized_deskflow_names()
+        if len(computer_names) < 2:
+            self.manager.stop()
+            self._deskflow_server_screens = ()
+            self._deskflow_error = None
+            return
         if self.manager.server_running and computer_names == self._deskflow_server_screens:
             return
         try:
@@ -368,9 +388,11 @@ class ServerPreferences(tk.Frame):
             )
             self.server.set_deskflow_fingerprint(fingerprint)
             self._deskflow_server_screens = computer_names
+            self._deskflow_error = None
             self._queue_log("[Mixput] Deskflow server is active.")
         except (DeskflowError, OSError, ValueError) as error:
             self._server_status = "error"
+            self._deskflow_error = str(error)
             self._queue_log(f"[Mixput] Deskflow server error: {error}")
             messagebox.showerror("Deskflow could not start", str(error), parent=self)
         self._publish_state()
@@ -427,6 +449,7 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = True
         self._is_coordinator = True
         self._server_status = "listening"
+        self._deskflow_error = None
         self._deskflow_server_screens = ()
         if not self.server.start("0.0.0.0", 8080):
             self._sharing_enabled = False
@@ -519,6 +542,7 @@ class ServerPreferences(tk.Frame):
         self._deskflow_client_endpoint = None
         self._deskflow_server_screens = ()
         self._server_status = "stopped"
+        self._deskflow_error = None
         self._client_status = "disconnected"
         self._session_devices = []
         self.on_sharing_changed(False, self._active_port)
@@ -609,7 +633,9 @@ class ServerPreferences(tk.Frame):
         devices = self._session_devices or [
             {"id": "host", "name": socket.gethostname(), "index": 0}
         ]
-        if self.manager.server_running:
+        if self._deskflow_error:
+            status_text = "Deskflow error · open diagnostics"
+        elif self.manager.server_running:
             status_text = "Server active · this computer shares its keyboard and mouse"
         elif self.manager.client_running:
             status_text = "Client mode · Deskflow process launched"

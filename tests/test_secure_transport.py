@@ -47,11 +47,11 @@ class SecureChannelTests(unittest.TestCase):
         self.right.close()
 
     def test_encrypted_bidirectional_round_trip(self):
-        outgoing = {"version": 3, "kind": "ping", "value": "mixput"}
+        outgoing = {"version": 4, "kind": "ping", "value": "mixput"}
         self.assertTrue(self.left.send(outgoing))
         self.assertEqual(self.right.receive(), outgoing)
 
-        response = {"version": 3, "kind": "pong"}
+        response = {"version": 4, "kind": "pong"}
         self.assertTrue(self.right.send(response))
         self.assertEqual(self.left.receive(), response)
 
@@ -60,7 +60,7 @@ class SecureChannelTests(unittest.TestCase):
         receiver = SecureChannel(raw_channel, self.token)
         try:
             payload = json.dumps(
-                {"sequence": 1, "message": {"version": 3, "kind": "invalid"}},
+                {"sequence": 1, "message": {"version": 4, "kind": "invalid"}},
                 separators=(",", ":"),
             ).encode("utf-8")
             raw_peer.sendall(Fernet(self.token.encode("ascii")).encrypt(payload) + b"\n")
