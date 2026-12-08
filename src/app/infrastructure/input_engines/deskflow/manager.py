@@ -306,69 +306,6 @@ class DeskflowManager:
             except OSError:
                 pass
 
-    def ensure_certificate(self) -> str:
-        """Create a Deskflow-compatible PEM identity and return its SHA-256 fingerprint."""
-        tls_dir = self.profile_dir / "tls"
-        tls_dir.mkdir(parents=True, exist_ok=True)
-        certificate_path = tls_dir / "deskflow.pem"
-        if not certificate_path.is_file():
-            key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-            subject = x509.Name([
-                x509.NameAttribute(NameOID.COMMON_NAME, "Mixput-Deskflow"),
-            ])
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
-            certificate = (
-                x509.CertificateBuilder()
-                .subject_name(subject)
-                .issuer_name(subject)
-                .public_key(key.public_key())
-                .serial_number(x509.random_serial_number())
-                .not_valid_before(now - timedelta(minutes=5))
-                .not_valid_after(now + timedelta(days=3650))
-                .sign(key, hashes.SHA256())
-            )
-            private_pem = key.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.TraditionalOpenSSL,
-                encryption_algorithm=serialization.NoEncryption(),
-            )
-            certificate_path.write_bytes(
-                private_pem + certificate.public_bytes(serialization.Encoding.PEM)
-            )
-            try:
-                certificate_path.chmod(0o600)
-            except OSError:
-                pass
-        try:
-            certificate = x509.load_pem_x509_certificate(certificate_path.read_bytes())
-        except (OSError, ValueError) as error:
-            raise DeskflowError("Could not read Mixput's Deskflow TLS certificate.") from error
-        return "v2:sha256:" + certificate.fingerprint(hashes.SHA256()).hex()
-
-    def trust_fingerprint(self, fingerprint: str, peer_role: str) -> None:
-        """Persist a peer fingerprint only after Mixput's authenticated pairing succeeds."""
-        raw = str(fingerprint).strip().lower()
-        if not re.fullmatch(r"v2:sha256:[0-9a-f]{64}", raw):
-            raise ValueError("Invalid Deskflow SHA-256 fingerprint.")
-        if peer_role not in ("server", "client"):
-            raise ValueError("Peer role must be server or client.")
-        path = self.profile_dir / "tls" / (
-            "trusted-servers" if peer_role == "server" else "trusted-clients"
-        )
-        with self._lock:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            existing = {
-                line.strip().lower()
-                for line in path.read_text(encoding="ascii").splitlines()
-            } if path.is_file() else set()
-            if raw not in existing:
-                with path.open("a", encoding="ascii") as stream:
-                    stream.write(raw + "\n")
-            try:
-                path.chmod(0o600)
-            except OSError:
-                pass
-
     def _write_settings(
         self, role: str, local_name: str, computer_names: Iterable[str] = (),
         remote_host: str | None = None,
