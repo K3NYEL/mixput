@@ -115,6 +115,21 @@ class DeskflowManagerTests(unittest.TestCase):
             self.assertIn("right = client", topology)
             self.assertIn("left = host", topology)
 
+    @patch("app.infrastructure.input_engines.deskflow.manager.Path.is_file", return_value=False)
+    @patch("app.infrastructure.input_engines.deskflow.manager.shutil.which", return_value=None)
+    def test_flatpak_gui_uses_its_own_settings_directory(self, _which, _is_file):
+        manager = DeskflowManager()
+        manager.find_binary = lambda: "/usr/bin/deskflow-core"
+        manager._flatpak_launcher = lambda: "/usr/bin/flatpak"
+
+        settings = manager._deskflow_settings_path()
+
+        self.assertEqual(
+            settings,
+            Path.home() / ".var" / "app" / "org.deskflow.deskflow"
+            / "config" / "Deskflow" / "Deskflow.conf",
+        )
+
     @patch("app.infrastructure.input_engines.deskflow.manager.subprocess.Popen")
     @patch("app.infrastructure.input_engines.deskflow.manager.Path.is_file", return_value=False)
     @patch("app.infrastructure.input_engines.deskflow.manager.shutil.which", return_value=None)
