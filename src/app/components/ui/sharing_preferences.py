@@ -65,7 +65,7 @@ class ServerPreferences(tk.Frame):
             self.discovery.on_devices = notify_both
         self._discovered_devices = []
         self._sharing_enabled = False
-        self._is_coordinator = False
+        self._is_server = False
         self._server_status = "stopped"
         self._deskflow_error = None
         self._client_status = "disconnected"
