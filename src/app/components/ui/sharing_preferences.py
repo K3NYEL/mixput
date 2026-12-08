@@ -388,9 +388,11 @@ class ServerPreferences(tk.Frame):
             )
             self.server.set_deskflow_fingerprint(fingerprint)
             self._deskflow_server_screens = computer_names
+            self._deskflow_error = None
             self._queue_log("[Mixput] Deskflow server is active.")
         except (DeskflowError, OSError, ValueError) as error:
             self._server_status = "error"
+            self._deskflow_error = str(error)
             self._queue_log(f"[Mixput] Deskflow server error: {error}")
             messagebox.showerror("Deskflow could not start", str(error), parent=self)
         self._publish_state()
