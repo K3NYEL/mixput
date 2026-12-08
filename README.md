@@ -1,60 +1,54 @@
 # Mixput
 
-Mixput is a cross-platform software KVM for sharing one keyboard and mouse across up to **four computers** on the same trusted local network. It uses [Deskflow](https://github.com/deskflow/deskflow) as the keyboard/mouse engine and keeps Mixput's interface, device discovery, encrypted pairing, authorization, and session coordination.
+Mixput is a lightweight desktop companion for [Deskflow](https://github.com/deskflow/deskflow), the keyboard and mouse sharing engine.
 
-## Architecture
+## Responsibilities
 
-See [the architecture guide](docs/ARCHITECTURE.md) for module responsibilities, dependency boundaries, and the incremental refactoring plan.
+Mixput provides:
+- A desktop interface, theme, settings, diagnostics, and software updates.
+- Optional LAN presence discovery for nearby Mixput installations.
+- A shortcut to open the installed Deskflow application.
 
-## How sharing works
+Deskflow provides the complete sharing experience:
+- Server/client roles and network connections.
+- TLS encryption and peer fingerprint confirmation.
+- Screen configuration and layout.
+- Edge switching and keyboard/mouse transfer.
+- Connection status and its own diagnostic logs.
 
-1. Install Deskflow 1.27.0 or newer on every computer that will participate.
-2. Open Mixput and choose the role for this computer on the Sharing page.
-3. On the computer whose keyboard and mouse will be shared, choose Server and click Start server.
-4. On each other computer, choose Client, then select a discovered server or enter its IPv4 address and TCP port manually.
-5. Both sides approve a first-time Mixput pairing. Mixput then exchanges the Deskflow TLS fingerprints over the authenticated pairing channel.
-6. Mixput starts Deskflow automatically after an approved client joins. The computers are arranged in a default horizontal sequence; move the pointer across a screen edge to switch computers and return across the opposite edge.
+Mixput does not implement pairing, authentication, session membership, chat transport, screen topology, or keyboard/mouse transport. It does not generate Deskflow configuration or trust files and does not supervise Deskflow's core process.
 
-Only one role can be active on a computer at a time. Stop the current session before changing between Server and Client. A session supports one server and up to three clients.
+## Getting started
 
-Mixput continues to manage discovery, pairing, authorization, revocation, and group chat. Deskflow handles keyboard and mouse transport. Each approved client gets a private Deskflow computer name derived from its paired session secret; that name is not included in LAN discovery messages. Mixput assigns computers to a default horizontal sequence automatically; there is no layout editor or manual screen-layout configuration in Mixput.
+1. Install Deskflow on every computer that will participate.
+2. Open Mixput and select **Open Deskflow**.
+3. Configure server/client roles, the remote computer address, peer trust, and screen layout inside Deskflow.
+4. Use Deskflow's own status and logs to verify that the computers are connected.
+
+Mixput can display nearby Mixput installations on the LAN. These are unauthenticated presence hints only. Select a computer and copy its IP address if you want to enter it in Deskflow manually. Discovery does not mean that Deskflow is installed or that a KVM connection is active.
+
+## Network
+
+- UDP **45821**: Mixput presence announcements only.
+- TCP **24800**: Deskflow's default KVM connection port.
+
+Mixput no longer opens TCP port 8080 for device sessions. Keep Deskflow's port restricted to the trusted local network; do not expose it to the public internet.
 
 ## Deskflow dependency
 
-Deskflow is a separate system dependency and is not bundled inside Mixput. Install Deskflow 1.27.0 or newer on every participating computer and make sure deskflow-core is available in the system PATH or a standard installation directory. The Deskflow Flatpak is also supported. Mixput launches deskflow-core in either server or client mode and supplies a default horizontal screen arrangement automatically.
+Deskflow is a separate system dependency and is not bundled inside Mixput. Install Deskflow using its official distribution for your operating system. The Deskflow Flatpak is supported on Linux.
 
-Deskflow is licensed under GPL-2.0. Keeping it as a separately installed dependency avoids copying its binaries or source into Mixput's application packages. See the Deskflow repository and its license.
-
-## Network and security
-
-Mixput uses three local-network services:
-
-- UDP **45821** for device discovery. Announcements contain device metadata only.
-- TCP **8080** for Mixput's authenticated pairing, session coordination, and group chat.
-- TCP **24800** for Deskflow keyboard/mouse transport.
-
-Allow these ports through the firewall on the trusted private LAN. Do not expose them to the public internet.
-
-New devices require explicit approval. Pairing uses ephemeral X25519 key agreement, HKDF-SHA256, and AES-GCM to transfer a persistent session credential. Deskflow TLS fingerprints are delivered only over that authenticated session and added to Deskflow's trusted peer lists only after Mixput pairing succeeds. Client computer names are derived from the shared pairing secret, so a discovered device cannot join merely by copying a public device ID or hostname.
-
-Deskflow clipboard sharing is disabled in Mixput's server settings. Mixput's group chat continues to use the authenticated Mixput channel.
+Deskflow is licensed under GPL-2.0. Keeping it as a separately installed dependency avoids copying its binaries or source into Mixput's application packages.
 
 ## Platform notes
 
-- Windows and Linux X11 are the primary supported targets.
-- Linux X11/Xorg is the primary Mixput integration target. Deskflow also has platform-specific Wayland support, but that path is not covered by Mixput's current validation.
-- All computers must be on the same reachable LAN. Wi-Fi client isolation, guest networks, or firewall rules may block discovery or connections.
-- Mixput does not create a VPN or change operating-system network interfaces.
+- Windows and Linux X11 are the primary Mixput integration targets.
+- Deskflow has its own platform-specific support and configuration.
+- All participating computers must be able to reach one another on the local network. Firewall rules, Wi-Fi client isolation, or guest networks may block connections.
 
 ## Validation
 
-The automated tests cover Mixput's secure pairing/session code and the Deskflow configuration builder, private computer-name derivation, and TLS fingerprint handling. They do not replace end-to-end testing on physical Windows and Linux computers.
-
-Before a release, test:
-- Windows to Windows, Linux X11 to Linux X11, and mixed Windows/Linux sessions.
-- Keyboard layouts, modifiers, function keys, mouse buttons, movement, and scrolling.
-- Pairing approval, saved reconnects, revocation, and server/client role changes.
-- Disconnect/reconnect, Deskflow process shutdown, firewall restrictions, and different display sizes.
+The launcher and discovery tests do not replace physical testing. Verify server/client setup, TLS peer confirmation, screen layout, pointer handoff in both directions, keyboard modifiers, mouse buttons, scrolling, reconnects, and clean Deskflow shutdown on the target computers.
 
 ## Automatic updates
 
@@ -64,5 +58,3 @@ Detailed updater logs are saved at:
 
 - Windows: %LOCALAPPDATA%/Mixput/logs/update.log
 - Linux: ~/.local/state/mixput/logs/update.log (or $XDG_STATE_HOME/mixput/logs/update.log when configured)
-
-Windows installations in protected locations may request administrator approval through UAC. Linux installations in protected locations may request authorization through pkexec; per-user installations do not need elevation. If a restart does not happen, open the log above and check the last ERROR entry.
