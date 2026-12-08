@@ -3,6 +3,7 @@
 Mixput retains its encrypted pairing channel. Barrier's public TLS fingerprint and
 the per-client screen identity are delivered only after that pairing succeeds.
 """
+import queue
 import socket
 import threading
 import tkinter as tk
@@ -28,6 +29,8 @@ class ServerPreferences(tk.Frame):
     def __init__(self, parent, discovery=None):
         self.colors = theme.CURRENT_THEME
         super().__init__(parent, bg=self.colors["bg_secondary"])
+        self._ui_events = queue.Queue()
+        self._ui_poll_id = None
         self.manager = BarrierManager(logger=self._queue_log)
         self.pairings = discovery.pairings if discovery is not None else PairingStore()
         self.host_screen = f"mixput_{self.pairings.device_id[:8]}"
@@ -79,6 +82,7 @@ class ServerPreferences(tk.Frame):
         self.on_activity = lambda message: None
         self.on_sharing_changed = lambda sharing, port: None
         self._build()
+        self._ui_poll_id = self.after(40, self._drain_ui_events)
         self.refresh_network_info()
         self._queue_log(f"[Mixput] Diagnostic log: {log_path()}")
         self.discovery.start()
@@ -182,10 +186,23 @@ class ServerPreferences(tk.Frame):
         self.on_chat_message(message)
 
     def _queue_pairing_request(self, request):
+        # This callback runs on a socket-worker thread. Never call Tk from it:
+        # Tkinter may reject cross-thread after() calls and silently lose approvals.
+        self._ui_events.put(("pairing_request", request))
+
+    def _drain_ui_events(self):
         try:
-            self.after(0, self._ask_pairing_request, request)
+            while True:
+                try:
+                    event, payload = self._ui_events.get_nowait()
+                except queue.Empty:
+                    break
+                if event == "pairing_request":
+                    self._ask_pairing_request(payload)
         except tk.TclError:
-            pass
+            return
+        if self.winfo_exists():
+            self._ui_poll_id = self.after(40, self._drain_ui_events)
 
     def _ask_pairing_request(self, request):
         approved = messagebox.askyesno(
@@ -635,6 +652,12 @@ class ServerPreferences(tk.Frame):
         if getattr(self, "_shutdown", False):
             return
         self._shutdown = True
+        if self._ui_poll_id is not None:
+            try:
+                self.after_cancel(self._ui_poll_id)
+            except tk.TclError:
+                pass
+            self._ui_poll_id = None
         if self._owns_discovery:
             self.discovery.stop()
         self.client.disconnect()
