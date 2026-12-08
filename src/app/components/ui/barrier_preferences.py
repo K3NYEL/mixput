@@ -10,11 +10,11 @@ import tkinter as tk
 from tkinter import messagebox
 
 from app.components import theme
-from app.components.core.barrier_manager import (
+from app.infrastructure.input_engines.barrier import (
     BarrierError,
     BarrierManager,
-    screen_name_for_token,
 )
+from app.infrastructure.input_engines.barrier.manager import screen_name_for_token
 from app.components.core.diagnostics import log_path, open_log_directory
 from app.components.core.device_discovery import DeviceDiscovery
 from app.components.core.network import get_active_network_info
