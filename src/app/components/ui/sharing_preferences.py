@@ -72,7 +72,6 @@ class ServerPreferences(tk.Frame):
         self._active_port = 8080
         self._deskflow_client_endpoint = None
         self._deskflow_server_screens = ()
-        self._deskflow_error = None
         self._session_devices = []
         self._authorized_devices = []
         self.local_ip = "0.0.0.0"
@@ -379,6 +378,7 @@ class ServerPreferences(tk.Frame):
         if len(computer_names) < 2:
             self.manager.stop()
             self._deskflow_server_screens = ()
+            self._deskflow_error = None
             return
         if self.manager.server_running and computer_names == self._deskflow_server_screens:
             return
@@ -449,6 +449,7 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = True
         self._is_coordinator = True
         self._server_status = "listening"
+        self._deskflow_error = None
         self._deskflow_server_screens = ()
         if not self.server.start("0.0.0.0", 8080):
             self._sharing_enabled = False
@@ -541,6 +542,7 @@ class ServerPreferences(tk.Frame):
         self._deskflow_client_endpoint = None
         self._deskflow_server_screens = ()
         self._server_status = "stopped"
+        self._deskflow_error = None
         self._client_status = "disconnected"
         self._session_devices = []
         self.on_sharing_changed(False, self._active_port)
