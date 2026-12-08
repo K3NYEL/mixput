@@ -568,8 +568,9 @@ class ServerPreferences(tk.Frame):
             )
             return False
         peer_name = peer.get("name", host) if peer else host
+        known_host_id = expected_host_id or (peer.get("id") if peer else None)
         saved = self.client.pairings.get_host(host, port)
-        if saved and expected_host_id and saved.get("host_id") != expected_host_id:
+        if saved and known_host_id and saved.get("host_id") != known_host_id:
             approved = messagebox.askyesno(
                 "Computer identity changed",
                 "The server identity at this address changed. Approve a new pairing?",
@@ -581,7 +582,7 @@ class ServerPreferences(tk.Frame):
         elif not saved:
             approved = messagebox.askyesno(
                 "Connect to server",
-                f'Connect to {peer.get("name", "computer")} ({host})?\n\n'
+                f"Connect to {peer_name} ({host})?\n\n"
                 "The server will also ask you to approve this computer.",
                 parent=self.winfo_toplevel(),
             )
