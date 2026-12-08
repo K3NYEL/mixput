@@ -2,8 +2,8 @@ import socket
 import tkinter as tk
 
 from app.components import theme
-from app.components.core.device_info import get_device_architecture
-from app.components.core.network import get_active_network_info
+from app.components.core.devices.device_info import get_device_architecture
+from app.components.core.networking.network import get_active_network_info
 
 
 def create_system_preferences(self):
