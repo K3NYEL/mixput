@@ -159,10 +159,24 @@ class DeskflowManager:
                 / "config" / "Deskflow" / "Deskflow.conf"
             )
             native_settings = config_home / "Deskflow" / "Deskflow.conf"
-            if self.find_binary():
+            native_gui_candidates = []
+            native_core = self.find_binary()
+            if native_core:
+                native_gui_candidates.append(Path(native_core).with_name("deskflow"))
+            located_gui = shutil.which("deskflow")
+            if located_gui:
+                native_gui_candidates.append(Path(located_gui))
+            native_gui_available = any(
+                candidate.is_file() for candidate in native_gui_candidates
+            )
+            if native_gui_available:
                 candidates = [native_settings, Path("/etc/Deskflow/Deskflow.conf")]
             elif self._flatpak_launcher():
+                # The Flatpak GUI reads its own sandboxed config directory,
+                # even when deskflow-core is also installed on the host.
                 return flatpak_settings
+            elif native_core:
+                candidates = [native_settings, Path("/etc/Deskflow/Deskflow.conf")]
             else:
                 candidates = [native_settings, flatpak_settings, Path("/etc/Deskflow/Deskflow.conf")]
         return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
