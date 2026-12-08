@@ -42,6 +42,7 @@ class NetworkClient:
         self._input_sequence = 0
         self._local_mode = False
         self._device_id = self.pairings.device_id
+        self._expected_host_id = None
         self._index = 1
         self._devices = []
         if self.input_backend is not None:
@@ -91,7 +92,7 @@ class NetworkClient:
         })
         return True
 
-    def connect(self, host, port=8080):
+    def connect(self, host, port=8080, expected_host_id=None):
         with self._lock:
             if self.running or (self._thread and self._thread.is_alive()):
                 return False
@@ -102,6 +103,9 @@ class NetworkClient:
             if self.running or (self._thread and self._thread.is_alive()):
                 return False
             self.running = True
+            self._expected_host_id = (
+                str(expected_host_id) if expected_host_id is not None else None
+            )
             self._stop_event.clear()
             self._terminal_error = False
             self.on_status("connecting")
@@ -200,6 +204,8 @@ class NetworkClient:
         host_id, host_name = response.get("host_id"), response.get("host_name")
         if not isinstance(host_id, str) or len(host_id) != 32 or not isinstance(host_name, str):
             raise ProtocolError("The host returned an invalid identity.")
+        if self._expected_host_id and host_id != self._expected_host_id:
+            raise ProtocolError("The host identity does not match the discovered computer.")
         self.pairings.save_host(host, self._port, host_id, host_name, token)
         self.on_message(f"[Mixput] Pairing approved by {host_name}. Authorization saved.")
 
@@ -315,6 +321,8 @@ class NetworkClient:
                 connection.close()
                 return
             saved = self.pairings.get_host(host, port)
+            if saved and self._expected_host_id and saved.get("host_id") != self._expected_host_id:
+                raise ProtocolError("The saved host identity does not match the discovered computer.")
             if saved:
                 send_control(connection, {"type": "resume", "version": PAIRING_VERSION,
                     "device_id": self.pairings.device_id, "host_id": saved["host_id"]})
