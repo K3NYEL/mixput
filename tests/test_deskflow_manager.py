@@ -80,7 +80,7 @@ class DeskflowManagerTests(unittest.TestCase):
             manager = DeskflowManager(profile_dir=Path(directory))
             settings = manager._write_settings("server", "host", ["host", "client"])
             text = settings.read_text(encoding="utf-8")
-            topology = (Path(directory) / "server.conf").read_text(encoding="utf-8")
+            topology = (Path(directory) / "server-links.conf").read_text(encoding="utf-8")
             self.assertIn("coreMode=2", text)
             self.assertIn("[server]", text)
             self.assertIn("enableClipboard=false", text)
