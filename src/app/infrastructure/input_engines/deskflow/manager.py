@@ -199,6 +199,11 @@ class DeskflowManager:
             except (OSError, configparser.Error):
                 parser = configparser.ConfigParser(interpolation=None, strict=False)
                 parser.optionxform = str
+        if not parser.has_section("core"):
+            parser.add_section("core")
+        parser["core"]["coreMode"] = "2"
+        if names:
+            parser["core"]["computerName"] = names[0]
         if not parser.has_section("internalConfig"):
             parser.add_section("internalConfig")
         section = parser["internalConfig"]
