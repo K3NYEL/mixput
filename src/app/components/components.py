@@ -8,10 +8,10 @@ from PIL import Image, ImageTk
 
 from app.components import theme
 from .ui.mixput_frame import create_mixput_frame
-from .core.device_info import get_device_architecture
-from .core.network import get_active_network_info
-from .core.device_discovery import DeviceDiscovery
-from .core.updater import (
+from .core.devices.device_info import get_device_architecture
+from .core.networking.network import get_active_network_info
+from .core.networking.device_discovery import DeviceDiscovery
+from .core.updates.updater import (
     obtain_version,
     check_for_update,
     download_and_stage,
