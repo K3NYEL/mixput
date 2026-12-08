@@ -1,6 +1,7 @@
 """Authenticated multi-device Mixput hub (maximum four devices including host)."""
 import base64
 import platform
+import re
 import socket
 import threading
 
@@ -517,7 +518,7 @@ class NetworkServer:
             if not hello or hello.get("version") != PROTOCOL_VERSION or hello.get("kind") != "hello":
                 raise ProtocolError("Invalid peer handshake.")
             client_fingerprint = hello.get("deskflow_fingerprint")
-            if not isinstance(client_fingerprint, str) or not __import__("re").fullmatch(
+            if not isinstance(client_fingerprint, str) or not re.fullmatch(
                 r"v2:sha256:[0-9a-f]{64}", client_fingerprint
             ):
                 raise ProtocolError("The peer did not provide a valid Deskflow TLS identity.")
@@ -537,7 +538,7 @@ class NetworkServer:
             if fingerprint:
                 channel.send({
                     "version": PROTOCOL_VERSION,
-                    "kind": "barrier_metadata",
+                    "kind": "deskflow_metadata",
                     "tls_fingerprint": fingerprint,
                 })
             connection.settimeout(None)
