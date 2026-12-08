@@ -193,9 +193,9 @@ class DeviceDiscovery:
                 or len(screen_name) > 64
                 or any(char.isspace() for char in screen_name)
             ))
+            or not isinstance(fingerprint, str)
             or (fingerprint and (
-                not isinstance(fingerprint, str)
-                or len(fingerprint) != 59
+                len(fingerprint) != 59
                 or any(char not in "0123456789ABCDEF:" for char in fingerprint.upper())
             ))
         ):
