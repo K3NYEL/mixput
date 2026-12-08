@@ -1,6 +1,7 @@
 """Deskflow 1.27+ process integration for Mixput keyboard/mouse sharing."""
 from __future__ import annotations
 
+import configparser
 import os
 import platform
 import re
@@ -93,6 +94,7 @@ class DeskflowManager:
     """Own exactly one Deskflow core process in either server or client mode."""
 
     def __init__(self, profile_dir: str | Path | None = None, logger=None):
+        self._custom_profile_dir = profile_dir is not None
         self.profile_dir = Path(profile_dir) if profile_dir else _config_directory()
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logger or (lambda _message: None)
@@ -115,6 +117,76 @@ class DeskflowManager:
         except (OSError, subprocess.TimeoutExpired):
             return None
         return flatpak if result.returncode == 0 else None
+
+    def _deskflow_settings_path(self) -> Path:
+        """Locate Deskflow's own settings file for automatic screen registration."""
+        if self._custom_profile_dir:
+            return self.profile_dir / "Deskflow.conf"
+        if os.name == "nt":
+            roots = (
+                Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Deskflow" / "settings",
+                Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Deskflow" / "settings",
+                Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming")) / "Deskflow",
+            )
+            candidates = [root / "Deskflow.conf" for root in roots]
+        elif platform.system() == "Darwin":
+            candidates = [Path.home() / "Library" / "Deskflow" / "Deskflow.conf"]
+        else:
+            config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+            flatpak_settings = (
+                Path.home() / ".var" / "app" / FLATPAK_APP_ID
+                / "config" / "Deskflow" / "Deskflow.conf"
+            )
+            native_settings = config_home / "Deskflow" / "Deskflow.conf"
+            if self.find_binary():
+                candidates = [native_settings, Path("/etc/Deskflow/Deskflow.conf")]
+            elif self._flatpak_launcher():
+                return flatpak_settings
+            else:
+                candidates = [native_settings, flatpak_settings, Path("/etc/Deskflow/Deskflow.conf")]
+        return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
+
+    def _ensure_layout_screens(self, computer_names: Iterable[str]) -> Path:
+        """Register session screens in Deskflow without exposing a manual layout editor."""
+        names = [normalize_computer_name(name) for name in computer_names]
+        if not names or len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
+            raise ValueError("Invalid Deskflow screen registration.")
+        path = self._deskflow_settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str
+        if path.is_file():
+            try:
+                parser.read(path, encoding="utf-8")
+            except (OSError, configparser.Error):
+                parser = configparser.ConfigParser(interpolation=None, strict=False)
+                parser.optionxform = str
+        if not parser.has_section("core"):
+            parser.add_section("core")
+        parser["core"]["coreMode"] = "2"
+        parser["core"]["computerName"] = names[0]
+        if not parser.has_section("internalConfig"):
+            parser.add_section("internalConfig")
+        section = parser["internalConfig"]
+        columns = max(1, section.getint("numColumns", fallback=5))
+        rows = max(1, section.getint("numRows", fallback=3))
+        size = max(15, columns * rows, section.getint(r"screens\\size", fallback=0))
+        # Keep unrelated Deskflow entries, but make Mixput's session screens
+        # occupy consecutive cells so the generated horizontal links are usable.
+        for index in range(1, len(names) + 1):
+            section.pop(rf"screens\\{index}\\name", None)
+        for index, name in enumerate(names, start=1):
+            section[rf"screens\\{index}\\name"] = name
+            computer_section = f"computer_{name}"
+            if not parser.has_section(computer_section):
+                parser.add_section(computer_section)
+            parser[computer_section]["name"] = name
+        section["numColumns"] = str(max(columns, len(names)))
+        section["numRows"] = str(max(rows, (size + columns - 1) // columns))
+        section[r"screens\\size"] = str(max(size, len(names)))
+        with path.open("w", encoding="utf-8") as stream:
+            parser.write(stream)
+        return path
 
     @staticmethod
     def _binary_candidates() -> list[Path]:
@@ -328,6 +400,7 @@ class DeskflowManager:
                 names.insert(0, local)
             if len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
                 raise ValueError("Invalid Deskflow computer topology.")
+            self._ensure_layout_screens(names)
             config_path = self.profile_dir / "server-links.conf"
             config_path.write_text(build_server_config(names), encoding="utf-8")
             lines.extend([
