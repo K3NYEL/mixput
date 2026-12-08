@@ -25,12 +25,13 @@ from app.components.core.pairing_store import PairingStore
 class ServerPreferences(tk.Frame):
     """Owns discovery, secure pairing, and Barrier process lifecycle."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, discovery=None):
         self.colors = theme.CURRENT_THEME
         super().__init__(parent, bg=self.colors["bg_secondary"])
         self.manager = BarrierManager(logger=self._queue_log)
         self.host_screen = f"mixput_{PairingStore().device_id[:8]}"
-        self.discovery = DeviceDiscovery(
+        self._owns_discovery = discovery is None
+        self.discovery = discovery or DeviceDiscovery(
             on_devices=self._queue_discovered_devices,
             tcp_port=8080,
         )
@@ -382,7 +383,8 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = False
         self._is_coordinator = False
         self.discovery.set_endpoint(sharing=False)
-        self.discovery.stop()
+        if self._owns_discovery:
+            self.discovery.stop()
         self.client.disconnect()
         self.server.stop()
         self.manager.shutdown()
@@ -562,7 +564,7 @@ class ServerPreferences(tk.Frame):
         super().destroy()
 
 
-def create_server_preferences(parent):
-    panel = ServerPreferences(parent)
+def create_server_preferences(parent, discovery=None):
+    panel = ServerPreferences(parent, discovery=discovery)
     panel.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
     return panel
