@@ -1,10 +1,10 @@
 import tkinter as tk
 
 from app.components import theme
-from .server_preferences import create_server_preferences
+from .barrier_preferences import create_server_preferences
 
 
-def create_mixput_frame(parent):
+def create_mixput_frame(parent, discovery=None):
     container = tk.Frame(
         parent,
         bg=theme.CURRENT_THEME["bg_secondary"],
@@ -15,5 +15,5 @@ def create_mixput_frame(parent):
         fill=tk.BOTH, expand=True, padx=5, pady=5, side=tk.TOP
     )
 
-    container.server_preferences = create_server_preferences(container)
+    container.server_preferences = create_server_preferences(container, discovery=discovery)
     return container

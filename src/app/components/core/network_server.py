@@ -43,6 +43,7 @@ class NetworkServer:
         self._ownership = InputOwnership("host")
         self._local_mode = False
         self._host_name = socket.gethostname()[:64]
+        self._barrier_fingerprint = ""
 
     @property
     def _control_owner(self):
@@ -81,9 +82,31 @@ class NetworkServer:
 
     def set_input_backend(self, backend):
         self._capture = backend
-        backend.on_event = self._send_input
-        backend.on_edge = self._on_local_edge
-        backend.on_toggle_local = self.toggle_local_mode
+        if backend is not None:
+            backend.on_event = self._send_input
+            backend.on_edge = self._on_local_edge
+            backend.on_toggle_local = self.toggle_local_mode
+
+    def set_barrier_fingerprint(self, fingerprint):
+        """Send Barrier's TLS identity only over already authenticated peer channels."""
+        import re
+
+        value = str(fingerprint).strip().upper()
+        if not re.fullmatch(r"(?:[0-9A-F]{2}:){19}[0-9A-F]{2}", value):
+            raise ValueError("Invalid Barrier certificate fingerprint.")
+        with self._lock:
+            self._barrier_fingerprint = value
+            peers = list(self._peers.values())
+        message = {
+            "version": PROTOCOL_VERSION,
+            "kind": "barrier_metadata",
+            "tls_fingerprint": value,
+        }
+        for peer in peers:
+            try:
+                peer["channel"].send(message)
+            except (OSError, ProtocolError, ValueError):
+                continue
 
     @property
     def local_mode(self):
@@ -493,6 +516,14 @@ class NetworkServer:
                 devices = self._device_snapshot_locked()
             channel.send({"version": PROTOCOL_VERSION, "kind": "hello_ack"})
             self._send_state(peer, devices, owner)
+            with self._lock:
+                fingerprint = self._barrier_fingerprint
+            if fingerprint:
+                channel.send({
+                    "version": PROTOCOL_VERSION,
+                    "kind": "barrier_metadata",
+                    "tls_fingerprint": fingerprint,
+                })
             connection.settimeout(None)
             if self._capture and len(devices) == 2:
                 self._capture.start_capture()

@@ -1,60 +1,61 @@
 # Mixput
 
-Mixput connects up to **four computers total** on the same trusted local network: one host/server and up to three remote devices. After explicit approval, devices are arranged in a horizontal row and control can move to the adjacent computer by crossing a screen edge.
+Mixput is a cross-platform software KVM for sharing one keyboard and mouse across up to **four computers** on the same trusted local network. It uses [Barrier](https://github.com/debauchee/barrier) as the keyboard/mouse engine and keeps Mixput's interface, device discovery, encrypted pairing, authorization, and session coordination.
 
-## Horizontal device layout
+## How sharing works
 
-The host occupies position 1 (leftmost). Remote devices are placed in connection order:
+1. Install Barrier on every computer that will participate.
+2. Open Mixput on each computer. When Barrier is detected, sharing starts automatically.
+3. Mixput discovers the other computers on the LAN and elects one session coordinator automatically.
+4. Both sides confirm a first-time connection: the joining computer approves the coordinator, and the coordinator approves the joining computer. Approved devices are remembered until access is revoked.
+5. Mixput starts Barrier's server and clients in the background. Move the pointer across the screen edge to switch computers.
 
-**Host → Device 2 → Device 3 → Device 4**
+Use **Stop sharing** on the Server page whenever you want to leave the session. If Barrier was installed after Mixput was opened, select **Start sharing** there.
 
-- The host's right edge enters the first remote device.
-- A remote device's left edge moves to its previous neighbor; its right edge moves to its next neighbor.
-- The first and last devices have only one neighboring device.
-- Every connected computer can provide keyboard and mouse input. When its own desktop is not active, its local events are securely routed to the active desktop.
-- The computer currently under control keeps its normal local input path. Keyboard, mouse movement, buttons, and wheel events follow the active desktop.
-- Mixput releases held keys and mouse buttons during a handoff or disconnect to reduce stuck-input issues.
+There is no manual host selection, IP entry, or per-device Barrier configuration in the normal workflow. The coordinator is selected deterministically from the discovered Mixput identities. A session supports one coordinator and up to three other computers.
 
-All devices must run a compatible Mixput protocol version and remain connected during a handoff. The server enforces the four-device limit, counting the host.
+The existing Mixput encrypted session remains responsible for pairing and group chat. Barrier handles keyboard/mouse sharing. Each approved client gets a private Barrier screen identifier derived from its paired session secret; that identifier is not included in LAN discovery messages.
 
-## Connect up to four computers
+## Barrier dependency
 
-1. Connect all computers to the same trusted local network and open Mixput.
-2. On the host computer, choose **Start sharing**. This computer is the server and occupies the first position.
-3. On each other computer, find the host under **Devices** or enter its LAN IPv4 address, then choose **Request access**.
-4. Approve each new device on the host when prompted. The server rejects additional devices once four computers are connected.
-5. Use the left and right screen edges to move between neighboring computers.
-6. Press **Ctrl+Alt+M** on the current computer to toggle local mode. This stops shared input on that desktop; pressing it again returns the device to the shared session.
-7. Open **Chat** in the main navigation to message every device in the session.
+Barrier is a separate system dependency and is **not bundled** inside Mixput. Install Barrier on every participating computer and make sure its command-line programs, `barriers` and `barrierc`, are available. Mixput looks for the standard installation locations and the system PATH.
 
-If automatic discovery does not find the host, use **Connect manually** on the Devices page and enter the host's LAN IPv4 address and TCP port.
+- Windows: install Barrier using the official project distribution.
+- Linux: install the Barrier package provided by your distribution.
+- OpenSSL is also required to create the local Barrier TLS certificate. Mixput checks PATH and the standard Windows Barrier installation directory.
 
-The host sends UDP discovery announcements on port 45821. The authenticated input session uses the configured TCP port (default 8080). Allow both ports through the relevant firewalls on a trusted private network.
+Barrier is licensed under GPL-2.0. Keeping it as a separately installed dependency avoids copying its binaries or source into Mixput's application packages. See the [Barrier repository](https://github.com/debauchee/barrier) and its [license](https://github.com/debauchee/barrier/blob/master/LICENSE).
 
-## Security
+## Network and security
 
-New devices must be explicitly approved on the host. Pairing uses ephemeral X25519 key agreement and HKDF to derive a wrapping key; the generated Fernet session key is transferred inside an AES-GCM authenticated-encryption message. Input sessions use authenticated encrypted transport. Approved device credentials are stored in the user's Mixput configuration directory with restrictive file permissions on Linux. The host can revoke saved device authorization.
+Mixput uses three local-network services:
 
-Every connected computer can capture and provide its own physical keyboard and mouse input when another desktop is active. The host/server currently remains the session coordinator: it validates ownership and routes authenticated input to the active desktop. This is bidirectional input routing, not a fully decentralized peer-to-peer mesh. Group chat messages are relayed only among authenticated session members over their encrypted channels. Do not expose Mixput's TCP port to the public internet. Use it only on a trusted local network and approve devices you recognize.
+- UDP **45821** for device discovery. Announcements contain device metadata only.
+- TCP **8080** for Mixput's authenticated pairing, session coordination, and group chat.
+- TCP **24800** for Barrier keyboard/mouse transport.
 
-See [docs/NETWORKING.md](docs/NETWORKING.md) for the transport architecture, pairing flow, queue/backpressure policy, reconnection behavior, and network limits.
+Allow these ports through the firewall on the trusted private LAN. Do not expose them to the public internet.
+
+New devices require explicit approval. Pairing uses ephemeral X25519 key agreement, HKDF-SHA256, and AES-GCM to transfer a persistent session credential. The Barrier TLS certificate fingerprint is delivered only over that authenticated session. Client screen names are derived from the shared pairing secret, so a discovered device cannot join merely by copying a public device ID or hostname.
+
+Barrier's clipboard sharing is disabled in the generated server configuration. Mixput's group chat continues to use the authenticated Mixput channel.
 
 ## Platform notes
 
-The input backend uses pynput. Windows and Linux X11 are supported targets. Wayland-only sessions are reported as unavailable because global input capture/injection requires a desktop-portal implementation. On Linux, use an X11 desktop session and grant the application the required input permissions.
+- Windows and Linux X11 are the primary supported targets.
+- Linux requires an active X11/Xorg desktop session for Barrier's input integration. Wayland-only sessions are not supported by this integration.
+- All computers must be on the same reachable LAN. Wi-Fi client isolation, guest networks, or firewall rules may block discovery or connections.
+- Mixput does not create a VPN or change operating-system network interfaces.
 
-## Validation and limitations
+## Validation
 
-The automated suite covers encrypted bidirectional transport, replay/sequence rejection, oversized frames, bounded-queue overflow, and input-protocol validation. These tests do not verify physical cursor movement or full multi-device behavior. Before treating this as release-ready, verify on real devices:
+The automated tests cover Mixput's secure pairing/session code and the Barrier configuration builder, screen-name derivation, and certificate fingerprint handling. They do not replace end-to-end testing on physical Windows and Linux computers.
 
+Before a release, test:
 - Windows to Windows, Linux X11 to Linux X11, and mixed Windows/Linux sessions.
-- Keyboard layouts, modifiers, function keys, mouse buttons, movement, and scroll.
-- Repeated edge transitions, disconnect/reconnect, host shutdown, and revocation.
-- Multi-monitor behavior and screen scaling.
-
-The edge handoff assumes a single-screen horizontal row. Multi-monitor routing, vertical arrangements, Wayland portals, and seamless handling of differing display scaling are not implemented. Physical cursor handoff and mixed display scaling still require validation on the actual computers.
-
-The application-level virtual-IP experiment was removed: Mixput shares input over its real LAN TCP connection and does not create a VPN or configure operating-system network interfaces.
+- Keyboard layouts, modifiers, function keys, mouse buttons, movement, and scrolling.
+- Pairing approval, saved reconnects, revocation, and coordinator changes.
+- Disconnect/reconnect, Barrier process shutdown, firewall restrictions, and different display sizes.
 
 ## Automatic updates
 

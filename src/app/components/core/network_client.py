@@ -21,11 +21,12 @@ MAX_CHAT_LENGTH = 1000
 
 class NetworkClient:
     def __init__(self, on_message=None, on_status=None, on_chat=None, on_session=None,
-                 input_backend=None, pairing_store=None):
+                 input_backend=None, pairing_store=None, on_barrier_metadata=None):
         self.on_message = on_message or (lambda message: None)
         self.on_status = on_status or (lambda status: None)
         self.on_chat = on_chat or (lambda message: None)
         self.on_session = on_session or (lambda state: None)
+        self.on_barrier_metadata = on_barrier_metadata or (lambda metadata: None)
         self.input_backend = input_backend
         self.pairings = pairing_store or PairingStore()
         self.running = False
@@ -41,6 +42,7 @@ class NetworkClient:
         self._input_sequence = 0
         self._local_mode = False
         self._device_id = self.pairings.device_id
+        self._expected_host_id = None
         self._index = 1
         self._devices = []
         if self.input_backend is not None:
@@ -90,7 +92,7 @@ class NetworkClient:
         })
         return True
 
-    def connect(self, host, port=8080):
+    def connect(self, host, port=8080, expected_host_id=None):
         with self._lock:
             if self.running or (self._thread and self._thread.is_alive()):
                 return False
@@ -101,6 +103,9 @@ class NetworkClient:
             if self.running or (self._thread and self._thread.is_alive()):
                 return False
             self.running = True
+            self._expected_host_id = (
+                str(expected_host_id) if expected_host_id is not None else None
+            )
             self._stop_event.clear()
             self._terminal_error = False
             self.on_status("connecting")
@@ -199,6 +204,8 @@ class NetworkClient:
         host_id, host_name = response.get("host_id"), response.get("host_name")
         if not isinstance(host_id, str) or len(host_id) != 32 or not isinstance(host_name, str):
             raise ProtocolError("The host returned an invalid identity.")
+        if self._expected_host_id and host_id != self._expected_host_id:
+            raise ProtocolError("The host identity does not match the discovered computer.")
         self.pairings.save_host(host, self._port, host_id, host_name, token)
         self.on_message(f"[Mixput] Pairing approved by {host_name}. Authorization saved.")
 
@@ -314,6 +321,8 @@ class NetworkClient:
                 connection.close()
                 return
             saved = self.pairings.get_host(host, port)
+            if saved and self._expected_host_id and saved.get("host_id") != self._expected_host_id:
+                raise ProtocolError("The saved host identity does not match the discovered computer.")
             if saved:
                 send_control(connection, {"type": "resume", "version": PAIRING_VERSION,
                     "device_id": self.pairings.device_id, "host_id": saved["host_id"]})
@@ -356,6 +365,18 @@ class NetworkClient:
                 elif kind == "release_inputs":
                     if self.input_backend:
                         self.input_backend.release_all()
+                elif kind == "barrier_metadata":
+                    fingerprint = message.get("tls_fingerprint")
+                    if (
+                        isinstance(fingerprint, str)
+                        and len(fingerprint) == 59
+                        and all(char in "0123456789ABCDEFabcdef:" for char in fingerprint)
+                    ):
+                        self.on_barrier_metadata({
+                            "tls_fingerprint": fingerprint.upper(),
+                            "host": host,
+                            "port": int(port),
+                        })
                 elif kind == "chat":
                     sender, text = message.get("sender"), message.get("text")
                     if isinstance(sender, str) and isinstance(text, str) and len(text) <= MAX_CHAT_LENGTH:
