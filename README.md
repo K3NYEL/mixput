@@ -7,7 +7,7 @@ Mixput is a cross-platform software KVM for sharing one keyboard and mouse acros
 1. Install Barrier on every computer that will participate.
 2. Open Mixput on each computer. When Barrier is detected, sharing starts automatically.
 3. Mixput discovers the other computers on the LAN and elects one session coordinator automatically.
-4. The coordinator asks for approval when a new computer joins. Approved devices are remembered until access is revoked.
+4. Both sides confirm a first-time connection: the joining computer approves the coordinator, and the coordinator approves the joining computer. Approved devices are remembered until access is revoked.
 5. Mixput starts Barrier's server and clients in the background. Move the pointer across the screen edge to switch computers.
 
 Use **Stop sharing** on the Server page whenever you want to leave the session. If Barrier was installed after Mixput was opened, select **Start sharing** there.
