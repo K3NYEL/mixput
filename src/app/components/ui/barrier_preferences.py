@@ -4,6 +4,7 @@ Mixput retains its encrypted pairing channel. Barrier's public TLS fingerprint a
 the per-client screen identity are delivered only after that pairing succeeds.
 """
 import socket
+import threading
 import tkinter as tk
 from tkinter import messagebox
 
@@ -51,8 +52,9 @@ class ServerPreferences(tk.Frame):
         self._discovered_devices = []
         self._auto_peer_id = None
         self._auto_endpoint = None
-        self._auto_lock = __import__("threading").RLock()
+        self._auto_lock = threading.RLock()
         self._sharing_enabled = False
+        self._is_coordinator = False
         self._server_status = "stopped"
         self._client_status = "disconnected"
         self._active_port = 8080
@@ -204,6 +206,7 @@ class ServerPreferences(tk.Frame):
         )
         coordinator = min(candidates, key=lambda item: item["id"])
         if coordinator["local"]:
+            self._is_coordinator = True
             if self.client.running or (self.client._thread and self.client._thread.is_alive()):
                 self.client.disconnect()
             self.manager.stop_client()
@@ -215,6 +218,7 @@ class ServerPreferences(tk.Frame):
             self._queue_log("[Mixput] This computer is the session coordinator.")
             return
 
+        self._is_coordinator = False
         peer = coordinator["device"]
         endpoint = (peer["ip"], int(peer.get("port", 8080)))
         with self._auto_lock:
@@ -351,6 +355,7 @@ class ServerPreferences(tk.Frame):
 
     def stop_server(self):
         self._sharing_enabled = False
+        self._is_coordinator = False
         self.discovery.set_endpoint(sharing=False)
         self.discovery.stop()
         self.client.disconnect()
@@ -453,10 +458,23 @@ class ServerPreferences(tk.Frame):
         devices = self._session_devices or [
             {"id": "host", "name": socket.gethostname(), "index": 0}
         ]
+        if self.manager.server_running:
+            status_text = "Sharing active · this computer is the coordinator"
+        elif self.manager.client_running:
+            status_text = "Connected · Barrier is sharing this desktop"
+        elif self._client_status == "connecting":
+            status_text = "Connecting to the session coordinator…"
+        elif self._server_status == "error" or self._client_status == "error":
+            status_text = "Connection error · open diagnostics"
+        elif self._sharing_enabled:
+            status_text = "Searching for the session coordinator…"
+        else:
+            status_text = "Not sharing"
+        self.status_label.configure(text=status_text)
         self.on_state_changed({
             "devices": devices,
             "owner": "host",
-            "server_status": self._server_status,
+            "server_status": self._server_status if self._is_coordinator else "stopped",
             "client_status": self._client_status,
             "port": self._active_port,
             "local_ip": self.local_ip,
