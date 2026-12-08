@@ -19,6 +19,7 @@ from app.components.core.device_discovery import DeviceDiscovery
 from app.components.core.network import get_active_network_info
 from app.components.core.network_client import NetworkClient
 from app.components.core.network_server import NetworkServer
+from app.components.core.pairing_store import PairingStore
 
 
 class ServerPreferences(tk.Frame):
@@ -28,8 +29,7 @@ class ServerPreferences(tk.Frame):
         self.colors = theme.CURRENT_THEME
         super().__init__(parent, bg=self.colors["bg_secondary"])
         self.manager = BarrierManager(logger=self._queue_log)
-        self.host_screen = f"mixput_{self.manager.profile_dir.name[:4]}_{socket.gethostname()[:20]}"
-        self.host_screen = self.host_screen.lower().replace(" ", "_")
+        self.host_screen = f"mixput_{PairingStore().device_id[:8]}"
         self.discovery = DeviceDiscovery(
             on_devices=self._queue_discovered_devices,
             tcp_port=8080,
