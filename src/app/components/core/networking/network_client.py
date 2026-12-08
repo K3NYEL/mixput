@@ -150,8 +150,6 @@ class NetworkClient:
         with self._lock:
             if self._local_mode or not self._channel or self._ownership_epoch < 0:
                 return False
-            if self._control_owner == self._device_id:
-                return False
             channel = self._channel
             epoch = self._ownership_epoch
         try:
