@@ -9,13 +9,13 @@ import threading
 from app.components.core.diagnostics import get_logger
 
 _LOG = get_logger("network_client")
-from app.components.core.input_protocol import PROTOCOL_VERSION, EVENT_TYPES, ProtocolError
-from app.components.core.pairing_handshake import (
+from app.components.core.input.input_protocol import PROTOCOL_VERSION, EVENT_TYPES, ProtocolError
+from app.components.core.pairing.pairing_handshake import (
     PAIRING_VERSION, send_control, receive_control, new_ephemeral_key,
     derive_pairing_key, decrypt_session_token,
 )
-from app.components.core.pairing_store import PairingStore
-from app.components.core.secure_transport import SecureChannel
+from app.components.core.pairing.pairing_store import PairingStore
+from app.components.core.networking.secure_transport import SecureChannel
 
 MAX_CHAT_LENGTH = 1000
 

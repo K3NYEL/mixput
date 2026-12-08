@@ -16,11 +16,11 @@ from app.infrastructure.input_engines.barrier import (
 )
 from app.infrastructure.input_engines.barrier.manager import screen_name_for_token
 from app.components.core.diagnostics import log_path, open_log_directory
-from app.components.core.device_discovery import DeviceDiscovery
-from app.components.core.network import get_active_network_info
-from app.components.core.network_client import NetworkClient
-from app.components.core.network_server import NetworkServer
-from app.components.core.pairing_store import PairingStore
+from app.components.core.networking.device_discovery import DeviceDiscovery
+from app.components.core.networking.network import get_active_network_info
+from app.components.core.networking.network_client import NetworkClient
+from app.components.core.networking.network_server import NetworkServer
+from app.components.core.pairing.pairing_store import PairingStore
 
 
 class ServerPreferences(tk.Frame):

@@ -5,8 +5,8 @@ import unittest
 
 from cryptography.fernet import Fernet
 
-from app.components.core.input_protocol import ProtocolError
-from app.components.core.secure_transport import SecureChannel
+from app.components.core.input.input_protocol import ProtocolError
+from app.components.core.networking.secure_transport import SecureChannel
 
 
 class BlockingSocket:

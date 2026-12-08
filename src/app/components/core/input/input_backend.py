@@ -159,7 +159,7 @@ class InputBackend:
             self._load()
             keyboard, mouse = self._pynput
             if platform.system() == "Linux" and self._x11_grabber is None:
-                from app.components.core.x11_input_capture import X11GrabController
+                from app.components.core.input.x11_input_capture import X11GrabController
                 self._x11_grabber = X11GrabController(
                     on_event=self._on_x11_event,
                     on_edge=self._on_x11_edge,

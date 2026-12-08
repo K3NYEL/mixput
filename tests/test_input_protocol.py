@@ -1,6 +1,6 @@
 import unittest
 
-from app.components.core.input_protocol import (
+from app.components.core.input.input_protocol import (
     PROTOCOL_VERSION,
     ProtocolError,
     decode_message,
