@@ -1,24 +1,26 @@
-"""UDP broadcast discovery for Mixput peers on the local IPv4 network."""
+"""Unauthenticated LAN presence discovery for nearby Mixput installations.
 
+This service only advertises a computer name and its Deskflow TCP endpoint.
+It does not create sessions, authenticate peers, or connect to Deskflow.
+"""
 import ipaddress
 import json
 import socket
 import threading
 import time
+import uuid
 
 import psutil
-
-from app.components.core.pairing.pairing_store import PairingStore
 
 DISCOVERY_PORT = 45821
 DISCOVERY_INTERVAL = 2.0
 PEER_TIMEOUT = 8.0
 MAX_PACKET_BYTES = 1024
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
+DESKFLOW_PORT = 24800
 
 
 def _broadcast_addresses():
-    """Return directed broadcast addresses for active IPv4 interfaces."""
     targets = {"255.255.255.255"}
     stats = psutil.net_if_stats()
     for interface, entries in psutil.net_if_addrs().items():
@@ -31,11 +33,7 @@ def _broadcast_addresses():
             try:
                 address = ipaddress.IPv4Address(entry.address)
                 mask = ipaddress.IPv4Address(entry.netmask)
-                if (
-                    address.is_loopback
-                    or address.is_link_local
-                    or address.is_unspecified
-                ):
+                if address.is_loopback or address.is_link_local or address.is_unspecified:
                     continue
                 network = ipaddress.IPv4Network(f"{address}/{mask}", strict=False)
                 if network.prefixlen < 31:
@@ -46,20 +44,18 @@ def _broadcast_addresses():
 
 
 class DeviceDiscovery:
-    """Announce this Mixput instance and listen for peers without exposing secrets."""
+    """Broadcast presence only; discovery results are untrusted suggestions."""
 
-    def __init__(self, on_devices=None, tcp_port=8080, pairing_store=None):
+    def __init__(self, on_devices=None):
         self.on_devices = on_devices or (lambda devices: None)
-        self.pairings = pairing_store or PairingStore()
-        self.device_id = self.pairings.device_id
+        self.device_id = uuid.uuid4().hex
         self.device_name = socket.gethostname()[:64]
-        self.tcp_port = int(tcp_port)
-        self.sharing = False
         self.running = False
         self._socket = None
         self._thread = None
         self._lock = threading.RLock()
         self._peers = {}
+        self._refresh_event = threading.Event()
 
     def start(self):
         with self._lock:
@@ -72,26 +68,18 @@ class DeviceDiscovery:
             self._thread.start()
         return True
 
-    def set_endpoint(self, tcp_port=None, sharing=None):
-        with self._lock:
-            if tcp_port is not None:
-                self.tcp_port = int(tcp_port)
-            if sharing is not None:
-                self.sharing = bool(sharing)
+    def refresh(self):
+        self._refresh_event.set()
 
     def _packet(self):
-        with self._lock:
-            port = self.tcp_port
-            sharing = self.sharing
         return json.dumps(
             {
                 "app": "mixput",
                 "protocol": PROTOCOL_VERSION,
-                "type": "announce",
+                "type": "presence",
                 "device_id": self.device_id,
                 "name": self.device_name,
-                "port": port,
-                "sharing": sharing,
+                "deskflow_port": DESKFLOW_PORT,
             },
             separators=(",", ":"),
         ).encode("utf-8")
@@ -106,10 +94,10 @@ class DeviceDiscovery:
             self._socket = sock
             next_announce = 0.0
             next_publish = 0.0
-
             while self.running:
                 now = time.monotonic()
-                if now >= next_announce:
+                if now >= next_announce or self._refresh_event.is_set():
+                    self._refresh_event.clear()
                     packet = self._packet()
                     for target in _broadcast_addresses():
                         try:
@@ -117,7 +105,6 @@ class DeviceDiscovery:
                         except OSError:
                             continue
                     next_announce = now + DISCOVERY_INTERVAL
-
                 try:
                     payload, address = sock.recvfrom(MAX_PACKET_BYTES + 1)
                     if len(payload) <= MAX_PACKET_BYTES:
@@ -127,21 +114,17 @@ class DeviceDiscovery:
                 except OSError:
                     if self.running:
                         time.sleep(0.2)
-
                 now = time.monotonic()
                 expired = [
-                    device_id
-                    for device_id, peer in self._peers.items()
+                    device_id for device_id, peer in self._peers.items()
                     if now - peer["last_seen"] > PEER_TIMEOUT
                 ]
                 for device_id in expired:
                     self._peers.pop(device_id, None)
-
                 if now >= next_publish:
                     self._publish()
                     next_publish = now + 1.0
         except OSError:
-            # Discovery is best-effort; the manual IP connection remains available.
             self.running = False
         finally:
             try:
@@ -161,56 +144,45 @@ class DeviceDiscovery:
         if (
             message.get("app") != "mixput"
             or message.get("protocol") != PROTOCOL_VERSION
-            or message.get("type") != "announce"
+            or message.get("type") != "presence"
         ):
             return
-
         device_id = message.get("device_id")
         name = message.get("name")
-        port = message.get("port")
-        sharing = message.get("sharing")
+        port = message.get("deskflow_port")
         if (
-            not isinstance(device_id, str)
-            or len(device_id) != 32
+            not isinstance(device_id, str) or len(device_id) != 32
             or device_id == self.device_id
-            or not isinstance(name, str)
-            or not name
-            or not isinstance(port, int)
-            or isinstance(port, bool)
-            or not 1 <= port <= 65535
-            or not isinstance(sharing, bool)
+            or not isinstance(name, str) or not name
+            or not isinstance(port, int) or isinstance(port, bool)
+            or port != DESKFLOW_PORT
         ):
             return
-
         try:
             ip = ipaddress.ip_address(source_ip)
             if ip.version != 4 or ip.is_loopback or ip.is_unspecified:
                 return
         except ValueError:
             return
-
         self._peers[device_id] = {
             "id": device_id,
             "name": name[:64],
             "ip": source_ip,
-            "port": port,
-            "sharing": sharing,
+            "deskflow_port": port,
             "last_seen": time.monotonic(),
         }
 
     def _publish(self):
-        devices = []
-        for peer in self._peers.values():
-            devices.append(
-                {
-                    "id": peer["id"],
-                    "name": peer["name"],
-                    "ip": peer["ip"],
-                    "port": peer["port"],
-                    "sharing": peer["sharing"],
-                }
-            )
-        devices.sort(key=lambda item: (not item["sharing"], item["name"].lower()))
+        devices = [
+            {
+                "id": peer["id"],
+                "name": peer["name"],
+                "ip": peer["ip"],
+                "deskflow_port": peer["deskflow_port"],
+            }
+            for peer in self._peers.values()
+        ]
+        devices.sort(key=lambda item: item["name"].lower())
         try:
             self.on_devices(devices)
         except Exception:
@@ -218,6 +190,7 @@ class DeviceDiscovery:
 
     def stop(self):
         self.running = False
+        self._refresh_event.set()
         sock = self._socket
         if sock is not None:
             try:
