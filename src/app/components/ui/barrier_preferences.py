@@ -1,4 +1,4 @@
-"""Compact Mixput UI backed by Barrier for keyboard/mouse transport.
+"""Compact Mixput UI backed by Deskflow for keyboard/mouse transport.
 
 Mixput retains its encrypted pairing channel. Barrier's public TLS fingerprint and
 the per-client screen identity are delivered only after that pairing succeeds.
@@ -10,11 +10,11 @@ import tkinter as tk
 from tkinter import messagebox
 
 from app.components import theme
-from app.infrastructure.input_engines.barrier import (
-    BarrierError,
-    BarrierManager,
+from app.infrastructure.input_engines.deskflow import (
+    DeskflowError,
+    DeskflowManager,
+    computer_name_for_token,
 )
-from app.infrastructure.input_engines.barrier.manager import screen_name_for_token
 from app.components.core.diagnostics import log_path, open_log_directory
 from app.components.core.networking.device_discovery import DeviceDiscovery
 from app.components.core.networking.network import get_active_network_info
@@ -31,7 +31,7 @@ class ServerPreferences(tk.Frame):
         super().__init__(parent, bg=self.colors["bg_secondary"])
         self._ui_events = queue.Queue()
         self._ui_poll_id = None
-        self.manager = BarrierManager(logger=self._queue_log)
+        self.manager = DeskflowManager(logger=self._queue_log)
         self.pairings = discovery.pairings if discovery is not None else PairingStore()
         self.host_screen = f"mixput_{self.pairings.device_id[:8]}"
         self._owns_discovery = discovery is None
@@ -47,13 +47,14 @@ class ServerPreferences(tk.Frame):
             on_chat=self._queue_chat,
             on_devices=self._queue_server_devices,
             pairing_store=self.pairings,
+            on_deskflow_fingerprint=self.manager.trust_client_fingerprint,
         )
         self.client = NetworkClient(
             on_message=self._queue_log,
             on_status=self._queue_client_status,
             on_chat=self._queue_chat,
             on_session=self._queue_session,
-            on_barrier_metadata=self._queue_barrier_metadata,
+            on_deskflow_metadata=self._queue_deskflow_metadata,
             pairing_store=self.pairings,
         )
         self._discovered_devices = []
@@ -71,9 +72,9 @@ class ServerPreferences(tk.Frame):
         self._server_status = "stopped"
         self._client_status = "disconnected"
         self._active_port = 8080
-        self._barrier_fingerprint = ""
-        self._barrier_client_endpoint = None
-        self._barrier_server_screens = ()
+        self._deskflow_fingerprint = ""
+        self._deskflow_client_endpoint = None
+        self._deskflow_server_screens = ()
         self._session_devices = []
         self._authorized_devices = []
         self.local_ip = "0.0.0.0"
@@ -82,26 +83,24 @@ class ServerPreferences(tk.Frame):
         self.on_state_changed = lambda state: None
         self.on_activity = lambda message: None
         self.on_sharing_changed = lambda sharing, port: None
+        self.role_var = tk.StringVar(value="server")
+        self._role = "server"
+        self._deskflow_server_screens = ()
+        self._deskflow_client_endpoint = None
         self._build()
         self._ui_poll_id = self.after(40, self._drain_ui_events)
         self.refresh_network_info()
         self._queue_log(f"[Mixput] Diagnostic log: {log_path()}")
         self.discovery.start()
-        self.after(400, self._auto_start_if_ready)
+        self.after(400, self._check_deskflow_availability)
 
-    def _auto_start_if_ready(self):
+    def _check_deskflow_availability(self):
         available, reason = self.manager.availability()
+        self.status_label.configure(
+            text=reason if available else "Deskflow unavailable · install Deskflow 1.27.0+"
+        )
         if not available:
-            self.status_label.configure(text="Barrier not detected · install it to enable sharing")
             self._queue_log(f"[Mixput] {reason}")
-            return
-        try:
-            self.manager.ensure_server_certificate()
-        except (BarrierError, OSError, ValueError) as error:
-            self.status_label.configure(text="Barrier setup required · check diagnostics")
-            self._queue_log(f"[Mixput] Automatic startup skipped: {error}")
-            return
-        self.start_server()
 
     def _build(self):
         c = self.colors
@@ -118,16 +117,35 @@ class ServerPreferences(tk.Frame):
         ).pack(anchor=tk.W, padx=16, pady=(0, 14))
 
         self.status_label = tk.Label(
-            self, text="Not sharing", font=("Arial", 10, "bold"),
-            anchor=tk.W, bg=c["bg_main"], fg=c["text_secondary"], padx=12, pady=11,
+            self, text="Choose how this computer joins the session",
+            font=("Arial", 10, "bold"), anchor=tk.W,
+            bg=c["bg_main"], fg=c["text_secondary"], padx=12, pady=11,
         )
         self.status_label.pack(fill=tk.X, padx=12, pady=(0, 10))
 
+        role_frame = tk.Frame(self, bg=c["bg_secondary"])
+        role_frame.pack(fill=tk.X, padx=12, pady=(0, 10))
+        tk.Label(
+            role_frame, text="This computer will act as:",
+            font=("Arial", 9, "bold"), bg=c["bg_secondary"], fg=c["text_primary"],
+        ).pack(anchor=tk.W, pady=(0, 5))
+        for label, value in (
+            ("Server · share this computer's keyboard and mouse", "server"),
+            ("Client · connect to another computer", "client"),
+        ):
+            tk.Radiobutton(
+                role_frame, text=label, value=value, variable=self.role_var,
+                command=self._on_role_changed, anchor=tk.W,
+                bg=c["bg_secondary"], fg=c["text_primary"],
+                selectcolor=c["bg_main"], activebackground=c["bg_secondary"],
+                activeforeground=c["text_primary"],
+            ).pack(anchor=tk.W)
+
         actions = tk.Frame(self, bg=c["bg_secondary"])
         actions.pack(fill=tk.X, padx=12, pady=(0, 12))
-        self.start_button = self._button(actions, "Start sharing", self.start_server)
+        self.start_button = self._button(actions, "Start server", self.start_selected_role)
         self.start_button.pack(side=tk.LEFT)
-        self.stop_button = self._button(actions, "Stop sharing", self.stop_server)
+        self.stop_button = self._button(actions, "Stop session", self.stop_server)
         self.stop_button.configure(state=tk.DISABLED)
         self.stop_button.pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostics_button = self._button(actions, "Open diagnostics", self.open_diagnostics)
@@ -143,6 +161,7 @@ class ServerPreferences(tk.Frame):
             selectbackground=c["border"], activestyle="none",
         )
         self.devices_list.pack(fill=tk.X, padx=12, pady=(0, 8))
+        self.devices_list.bind("<Double-Button-1>", lambda _event: self.connect_selected_device())
 
         tk.Label(
             self, text="Approved computers", font=("Arial", 9, "bold"),
@@ -228,111 +247,50 @@ class ServerPreferences(tk.Frame):
         self._discovered_devices = [
             item for item in devices
             if isinstance(item, dict) and item.get("sharing") is True
+            and isinstance(item.get("id"), str) and len(item["id"]) == 32
         ]
-        self._discovered_devices.sort(key=lambda item: item.get("id", ""))
+        self._discovered_devices.sort(key=lambda item: item.get("name", "").lower())
         self.devices_list.delete(0, tk.END)
-        self.devices_list.insert(tk.END, f"This computer · {self.local_ip}")
-        for peer in self._discovered_devices:
-            self.devices_list.insert(
-                tk.END, f'{peer.get("name", "Computer")} · {peer.get("ip", "Unknown")}'
-            )
-        if not self._sharing_enabled or not self.server.running:
-            return
+        if self._role == "client":
+            for peer in self._discovered_devices:
+                self.devices_list.insert(tk.END, f'{peer.get("name", "Server")} · {peer.get("ip", "Unknown")}')
+            if not self._discovered_devices:
+                self.devices_list.insert(tk.END, "No Mixput servers found")
+        else:
+            self.devices_list.insert(tk.END, f'This computer · {self.local_ip}')
+            for peer in self._discovered_devices:
+                self.devices_list.insert(tk.END, f'{peer.get("name", "Computer")} · {peer.get("ip", "Unknown")}')
+        if self._sharing_enabled and self._role == "server" and self.server.running:
+            self._start_deskflow_server()
 
-        own_id = self.server.pairings.device_id
-        candidates = [{"id": own_id, "local": True}]
-        candidates.extend(
-            {"id": item["id"], "local": False, "device": item}
-            for item in self._discovered_devices
-            if isinstance(item.get("id"), str) and len(item["id"]) == 32
+    def _on_role_changed(self):
+        if self._sharing_enabled:
+            self.role_var.set(self._role)
+            return
+        self._role = self.role_var.get()
+        self.start_button.configure(text="Start server" if self._role == "server" else "Connect as client")
+        self.status_label.configure(
+            text=("Server mode selected · this computer will share its input"
+                  if self._role == "server"
+                  else "Client mode selected · choose a discovered server below")
         )
-        coordinator = min(candidates, key=lambda item: item["id"])
-        if coordinator["local"]:
-            self._is_coordinator = True
-            self._coordinator_rejected = False
-            if self.client.running or (self.client._thread and self.client._thread.is_alive()):
-                self.client.disconnect()
-            self.manager.stop_client()
-            self._barrier_client_endpoint = None
-            with self._auto_lock:
-                self._auto_peer_id = None
-                self._auto_endpoint = None
-            self._start_barrier_server()
-            if not self._coordinator_log_emitted:
-                self._queue_log("[Mixput] This computer is the session coordinator.")
-                self._coordinator_log_emitted = True
-            return
+        self._apply_discovered_devices(self._discovered_devices)
 
-        self._is_coordinator = False
-        self._coordinator_log_emitted = False
-        peer = coordinator["device"]
-        endpoint = (peer["ip"], int(peer.get("port", 8080)))
-        peer_id = peer["id"]
-        if peer_id in self._rejected_hosts:
-            return
-        self._coordinator_rejected = False
-        saved_host = self.client.pairings.get_host(*endpoint)
-        if saved_host and saved_host.get("host_id") != peer_id:
-            approved_change = messagebox.askyesno(
-                "Computer identity changed",
-                f'{peer.get("name", "Computer")} at {endpoint[0]} has a different Mixput identity '
-                "from the computer previously paired at this address.\n\n"
-                "Approve pairing with this new identity?",
-                parent=self.winfo_toplevel(),
-            )
-            if not approved_change:
-                self._rejected_hosts.add(peer_id)
-                self._pause_for_unapproved_coordinator()
-                return
-            self.client.pairings.forget_host(*endpoint)
-            saved_host = None
-            self._approved_hosts.add(peer_id)
-            self._coordinator_rejected = False
-        if not saved_host and peer_id not in self._approved_hosts:
-            approved_host = messagebox.askyesno(
-                "Connect to computer",
-                f'Connect to {peer.get("name", "Computer")} ({endpoint[0]})?\n\n'
-                "The coordinator will also ask you to approve this computer.",
-                parent=self.winfo_toplevel(),
-            )
-            if not approved_host:
-                self._rejected_hosts.add(peer_id)
-                self._pause_for_unapproved_coordinator()
-                return
-            self._approved_hosts.add(peer_id)
-            self._coordinator_rejected = False
-        with self._auto_lock:
-            if self._auto_peer_id == peer["id"] and self._auto_endpoint == endpoint:
-                return
-            previous_peer = self._auto_peer_id
-            self._auto_peer_id = peer["id"]
-            self._auto_endpoint = endpoint
-        if previous_peer is not None or self.client.running or (
-            self.client._thread and self.client._thread.is_alive()
-        ):
-            self.client.disconnect()
-            self.manager.stop_client()
-            self._barrier_client_endpoint = None
-        self.manager.stop_server()
-        self._barrier_server_screens = ()
-        self._queue_log(f'[Mixput] Connecting securely to {peer.get("name", "computer")}…')
-        if not self.client.connect(*endpoint, expected_host_id=peer_id):
-            with self._auto_lock:
-                self._auto_peer_id = None
-                self._auto_endpoint = None
-
-    def _pause_for_unapproved_coordinator(self):
-        if self.client.running or (self.client._thread and self.client._thread.is_alive()):
-            self.client.disconnect()
-        with self._auto_lock:
-            self._auto_peer_id = None
-            self._auto_endpoint = None
-        self.manager.shutdown()
-        self._barrier_client_endpoint = None
-        self._barrier_server_screens = ()
-        self._server_status = "stopped"
-        self._client_status = "disconnected"
-        self._publish_state()
+    def connect_selected_device(self):
+        selected = self.devices_list.curselection()
+        if not selected:
+            messagebox.showinfo("Select a server", "Choose a discovered server from the list first.", parent=self)
+            return False
+        if self._role != "client":
+            messagebox.showinfo("Client mode required", "Choose Client before connecting.", parent=self)
+            return False
+        index = selected[0]
+        if index >= len(self._discovered_devices):
+            return False
+        peer = self._discovered_devices[index]
+        return self.connect_discovered_device(
+            peer.get("ip"), peer.get("port", 8080), expected_host_id=peer.get("id")
+        )
 
     def _queue_server_devices(self, devices):
         try:
@@ -343,8 +301,8 @@ class ServerPreferences(tk.Frame):
     def _apply_server_devices(self, devices):
         self._session_devices = devices or []
         self._refresh_authorized_devices()
-        if self._sharing_enabled and self.server.running:
-            self._start_barrier_server()
+        if self._sharing_enabled and self._role == "server" and self.server.running:
+            self._start_deskflow_server()
         self._publish_state()
 
     def _queue_session(self, state):
@@ -364,49 +322,42 @@ class ServerPreferences(tk.Frame):
             self.status_label.configure(text="Connected · " + " → ".join(names))
         self._publish_state()
 
-    def _queue_barrier_metadata(self, metadata):
+    def _queue_deskflow_metadata(self, metadata):
         try:
-            self.after(0, self._start_barrier_client, metadata)
+            self.after(0, self._start_deskflow_client, metadata)
         except tk.TclError:
             pass
 
-    def _start_barrier_server(self):
+    def _start_deskflow_server(self):
         records = self.server.pairings.list_authorized_clients()
         records_by_id = {record.get("id"): record for record in records}
         connected_ids = [
-            device.get("id")
-            for device in self.server.connected_devices[1:]
+            device.get("id") for device in self.server.connected_devices[1:]
             if device.get("id") in records_by_id
         ]
-        ordered_records = [records_by_id[device_id] for device_id in connected_ids]
-        ordered_records.extend(
-            record for record in records
-            if record.get("id") not in set(connected_ids)
-        )
-        screen_names = [self.host_screen]
-        for record in ordered_records[:3]:
+        ordered = [records_by_id[item] for item in connected_ids]
+        ordered.extend(record for record in records if record.get("id") not in set(connected_ids))
+        names = [self.host_screen]
+        for record in ordered[:3]:
             try:
-                screen_names.append(screen_name_for_token(record.get("token", "")))
+                names.append(computer_name_for_token(record.get("token", "")))
             except ValueError:
                 continue
-        screen_names = tuple(screen_names)
-        if self.manager.server_running and screen_names == self._barrier_server_screens:
+        names = tuple(names)
+        if self.manager.server_running and names == self._deskflow_server_screens:
             return
         try:
-            fingerprint = self.manager.start_server(
-                screen_names, local_screen=self.host_screen
-            )
-            self._barrier_fingerprint = fingerprint
-            self.server.set_barrier_fingerprint(fingerprint)
-            self._barrier_server_screens = screen_names
-            self._queue_log("[Mixput] Barrier server is running with encrypted transport.")
-        except (BarrierError, OSError, ValueError) as error:
+            fingerprint = self.manager.start_server(names, local_computer=self.host_screen)
+            self.server.set_deskflow_fingerprint(fingerprint)
+            self._deskflow_server_screens = names
+            self._queue_log("[Mixput] Deskflow server is active.")
+        except (DeskflowError, OSError, ValueError) as error:
             self._server_status = "error"
-            self._queue_log(f"[Mixput] Barrier server error: {error}")
-            messagebox.showerror("Barrier could not start", str(error), parent=self)
+            self._queue_log(f"[Mixput] Deskflow server error: {error}")
+            messagebox.showerror("Deskflow could not start", str(error), parent=self)
         self._publish_state()
 
-    def _start_barrier_client(self, metadata):
+    def _start_deskflow_client(self, metadata):
         fingerprint = metadata.get("tls_fingerprint")
         host = metadata.get("host")
         port = metadata.get("port", 8080)
@@ -414,28 +365,31 @@ class ServerPreferences(tk.Frame):
             return
         saved = self.client.pairings.get_host(host, port)
         if not saved or not saved.get("token"):
-            self._queue_log("[Mixput] Barrier setup waiting for secure pairing credentials.")
+            self._queue_log("[Mixput] Deskflow is waiting for secure pairing credentials.")
             return
         endpoint = (host, fingerprint)
-        if endpoint == self._barrier_client_endpoint and self.manager.client_running:
+        if endpoint == self._deskflow_client_endpoint and self.manager.client_running:
             return
         try:
-            client_screen = screen_name_for_token(saved["token"])
-            self.manager.start_client(host, client_screen, fingerprint)
-            self._barrier_client_endpoint = endpoint
-            self._queue_log(f"[Mixput] Barrier client connected to {host}.")
-        except (BarrierError, OSError, ValueError) as error:
+            local_name = computer_name_for_token(saved["token"])
+            self.manager.start_client(host, local_name, fingerprint)
+            self._deskflow_client_endpoint = endpoint
+            self._queue_log(f"[Mixput] Deskflow client connected to {host}.")
+        except (DeskflowError, OSError, ValueError) as error:
             self._client_status = "error"
-            self._queue_log(f"[Mixput] Barrier client error: {error}")
+            self._queue_log(f"[Mixput] Deskflow client error: {error}")
         self._publish_state()
+
+    def start_selected_role(self):
+        return self.start_server() if self._role == "server" else self.connect_selected_device()
 
     def start_server(self):
         if self._sharing_enabled:
-            return
+            return False
         available, reason = self.manager.availability()
         if not available:
-            messagebox.showerror("Barrier is required", reason, parent=self)
-            return
+            messagebox.showerror("Deskflow is required", reason, parent=self)
+            return False
         self.refresh_network_info()
         if self.local_ip == "0.0.0.0":
             messagebox.showerror(
@@ -443,54 +397,39 @@ class ServerPreferences(tk.Frame):
                 "Connect this computer to the same local network as the other computers.",
                 parent=self,
             )
-            return
+            return False
         try:
-            fingerprint = self.manager.ensure_server_certificate()
-            self.server.set_barrier_fingerprint(fingerprint)
-        except (BarrierError, OSError, ValueError) as error:
-            messagebox.showerror("Barrier setup failed", str(error), parent=self)
-            return
+            fingerprint = self.manager.start_server([self.host_screen], local_computer=self.host_screen)
+            self.server.set_deskflow_fingerprint(fingerprint)
+        except (DeskflowError, OSError, ValueError) as error:
+            messagebox.showerror("Deskflow setup failed", str(error), parent=self)
+            return False
         if not self.server.start("0.0.0.0", 8080):
+            self.manager.shutdown()
             messagebox.showinfo("Mixput", "The sharing service is already starting or stopping.", parent=self)
-            return
+            return False
+        self._role = "server"
+        self.role_var.set("server")
         self._sharing_enabled = True
-        self._rejected_hosts.clear()
-        self._coordinator_rejected = False
+        self._is_coordinator = True
         self._server_status = "listening"
+        self._deskflow_server_screens = (self.host_screen,)
         self.discovery.set_endpoint(tcp_port=8080, sharing=True)
         self.discovery.start()
         self.on_sharing_changed(True, 8080)
         self.start_button.configure(state=tk.DISABLED)
         self.stop_button.configure(state=tk.NORMAL)
-        self._queue_log("[Mixput] Discovering computers and electing the session coordinator.")
-        self._apply_discovered_devices(self._discovered_devices)
+        self._queue_log("[Mixput] Server mode active. Discovering clients on the local network.")
         self._publish_state()
+        return True
 
-    def stop_server(self):
-        self._sharing_enabled = False
-        self._is_coordinator = False
-        self._coordinator_log_emitted = False
-        self.discovery.set_endpoint(sharing=False)
-        if self._owns_discovery:
-            self.discovery.stop()
-        self.client.disconnect()
-        self.server.stop()
-        self.manager.shutdown()
-        with self._auto_lock:
-            self._auto_peer_id = None
-            self._auto_endpoint = None
-        self._barrier_client_endpoint = None
-        self._barrier_server_screens = ()
-        self._server_status = "stopped"
-        self._client_status = "disconnected"
-        self._session_devices = []
-        self.on_sharing_changed(False, self._active_port)
-        self.start_button.configure(state=tk.NORMAL)
-        self.stop_button.configure(state=tk.DISABLED)
-        self._publish_state()
-        self._queue_log("[Mixput] Sharing stopped.")
-
-    def connect_discovered_device(self, address, port=8080):
+    def connect_discovered_device(self, address, port=8080, expected_host_id=None):
+        if self._sharing_enabled:
+            return False
+        available, reason = self.manager.availability()
+        if not available:
+            messagebox.showerror("Deskflow is required", reason, parent=self)
+            return False
         host = str(address).strip()
         try:
             port = int(port)
@@ -499,31 +438,81 @@ class ServerPreferences(tk.Frame):
         except (TypeError, ValueError):
             messagebox.showerror("Connection settings", "Invalid TCP port.", parent=self)
             return False
-        if not self._sharing_enabled:
-            self.start_server()
         peer = next(
-            (
-                item for item in self._discovered_devices
-                if item.get("ip") == host and int(item.get("port", 8080)) == port
-            ),
+            (item for item in self._discovered_devices
+             if item.get("ip") == host and int(item.get("port", 8080)) == port),
             None,
         )
-        if not peer:
-            messagebox.showerror(
-                "Computer not found",
-                "Choose a computer currently discovered by Mixput.",
-                parent=self,
+        if peer is None or (expected_host_id and peer.get("id") != expected_host_id):
+            messagebox.showerror("Computer not found", "Choose a currently discovered Mixput server.", parent=self)
+            return False
+        saved = self.client.pairings.get_host(host, port)
+        if saved and expected_host_id and saved.get("host_id") != expected_host_id:
+            approved = messagebox.askyesno(
+                "Computer identity changed",
+                "The server identity at this address changed. Approve a new pairing?",
+                parent=self.winfo_toplevel(),
             )
+            if not approved:
+                return False
+            self.client.pairings.forget_host(host, port)
+        elif not saved:
+            approved = messagebox.askyesno(
+                "Connect to server",
+                f'Connect to {peer.get("name", "computer")} ({host})?\n\n'
+                "The server will also ask you to approve this computer.",
+                parent=self.winfo_toplevel(),
+            )
+            if not approved:
+                return False
+        try:
+            self.client.deskflow_fingerprint = self.manager.ensure_certificate()
+        except (DeskflowError, OSError, ValueError) as error:
+            messagebox.showerror("Deskflow setup failed", str(error), parent=self)
             return False
-        if self.client.running or (self.client._thread and self.client._thread.is_alive()):
+        self._role = "client"
+        self.role_var.set("client")
+        if not self.client.connect(host, port, expected_host_id=peer.get("id")):
             return False
-        return self.client.connect(host, port, expected_host_id=peer["id"])
+        self._sharing_enabled = True
+        self._is_coordinator = False
+        self._client_status = "connecting"
+        self._server_status = "stopped"
+        self.discovery.set_endpoint(tcp_port=8080, sharing=False)
+        self.discovery.start()
+        self.on_sharing_changed(False, 8080)
+        self.start_button.configure(state=tk.DISABLED)
+        self.stop_button.configure(state=tk.NORMAL)
+        self._queue_log(f"[Mixput] Client mode connecting to {peer.get('name', host)}.")
+        self._publish_state()
+        return True
+
+    def stop_server(self):
+        self._sharing_enabled = False
+        self._is_coordinator = False
+        self._coordinator_log_emitted = False
+        self.discovery.set_endpoint(sharing=False)
+        self.client.disconnect()
+        self.server.stop()
+        self.manager.shutdown()
+        self._auto_peer_id = None
+        self._auto_endpoint = None
+        self._deskflow_client_endpoint = None
+        self._deskflow_server_screens = ()
+        self._server_status = "stopped"
+        self._client_status = "disconnected"
+        self._session_devices = []
+        self.on_sharing_changed(False, self._active_port)
+        self.start_button.configure(state=tk.NORMAL)
+        self.stop_button.configure(state=tk.DISABLED)
+        self._publish_state()
+        self._queue_log("[Mixput] Session stopped.")
 
     def disconnect_client(self):
         self.client.disconnect()
-        self.manager.stop_client()
+        self.manager.stop()
         self._client_status = "disconnected"
-        self._barrier_client_endpoint = None
+        self._deskflow_client_endpoint = None
         self._publish_state()
 
     def send_chat_message(self, text):
@@ -581,37 +570,39 @@ class ServerPreferences(tk.Frame):
 
     def _apply_client_status(self, status):
         self._client_status = status
-        if status == "disconnected":
-            self.manager.stop_client()
-            self._barrier_client_endpoint = None
+        if status == "disconnected" and self._role == "client":
+            self.manager.stop()
+            self._deskflow_client_endpoint = None
+            if self._sharing_enabled:
+                self._sharing_enabled = False
+                self.start_button.configure(state=tk.NORMAL)
+                self.stop_button.configure(state=tk.DISABLED)
         self._publish_state()
 
     def _publish_state(self):
         devices = self._session_devices or [
             {"id": "host", "name": socket.gethostname(), "index": 0}
         ]
-        if self._coordinator_rejected:
-            status_text = "Coordinator not approved · sharing paused"
-        elif self.manager.server_running:
-            status_text = "Sharing active · this computer is the coordinator"
+        if self.manager.server_running:
+            status_text = "Server active · this computer shares its keyboard and mouse"
         elif self.manager.client_running:
-            status_text = "Connected · Barrier is sharing this desktop"
+            status_text = "Client connected · Deskflow is sharing this desktop"
         elif self._client_status == "connecting":
-            status_text = "Connecting to the session coordinator…"
+            status_text = "Connecting to the selected Mixput server…"
         elif self._server_status == "error" or self._client_status == "error":
             status_text = "Connection error · open diagnostics"
-        elif self._sharing_enabled:
-            status_text = "Searching for the session coordinator…"
+        elif self._sharing_enabled and self._role == "server":
+            status_text = "Server active · waiting for clients"
+        elif self._sharing_enabled and self._role == "client":
+            status_text = "Client active · waiting for Deskflow metadata"
         else:
             status_text = "Not sharing"
         self.status_label.configure(text=status_text)
         self.on_state_changed({
-            "devices": devices,
-            "owner": "host",
-            "server_status": self._server_status if self._is_coordinator else "stopped",
-            "client_status": self._client_status,
-            "port": self._active_port,
-            "local_ip": self.local_ip,
+            "devices": devices, "owner": "host",
+            "server_status": self._server_status if self._role == "server" else "stopped",
+            "client_status": self._client_status, "port": self._active_port,
+            "local_ip": self.local_ip, "role": self._role,
         })
 
     def refresh_network_info(self):
