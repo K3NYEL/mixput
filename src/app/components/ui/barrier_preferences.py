@@ -59,6 +59,7 @@ class ServerPreferences(tk.Frame):
         self._sharing_enabled = False
         self._is_coordinator = False
         self._coordinator_rejected = False
+        self._approved_hosts.clear()
         self._server_status = "stopped"
         self._client_status = "disconnected"
         self._active_port = 8080
