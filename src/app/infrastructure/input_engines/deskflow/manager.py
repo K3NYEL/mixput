@@ -20,6 +20,7 @@ from cryptography.x509.oid import NameOID
 
 DESKFLOW_PORT = 24800
 MIN_DESKFLOW_VERSION = (1, 27, 0)
+FLATPAK_APP_ID = "org.deskflow.deskflow"
 _MAX_COMPUTERS = 4
 _NAME = re.compile(r"[^a-zA-Z0-9_.-]+")
 
@@ -100,6 +101,7 @@ class DeskflowManager:
         self._role: str | None = None
         self._log_stream = None
         self._binary: str | None = None
+        self._command_prefix: list[str] | None = None
 
     @staticmethod
     def _binary_candidates() -> list[Path]:
@@ -121,24 +123,52 @@ class DeskflowManager:
             return located
         return next((str(path) for path in cls._binary_candidates() if path.is_file()), None)
 
+    def _flatpak_command_prefix(self) -> list[str] | None:
+        """Return a Flatpak launcher when Deskflow is installed as a Flatpak app."""
+        flatpak = shutil.which("flatpak")
+        if not flatpak:
+            return None
+        try:
+            installed = subprocess.run(
+                [flatpak, "info", FLATPAK_APP_ID],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if installed.returncode != 0:
+            return None
+        # Deskflow runs inside its sandbox. Grant access only to Mixput's
+        # private profile directory, which contains its settings, logs and TLS files.
+        profile = _safe_path(self.profile_dir)
+        return [
+            flatpak, "run", f"--filesystem={profile}:rw",
+            "--command=deskflow-core", FLATPAK_APP_ID,
+        ]
+
     def availability(self) -> tuple[bool, str]:
         binary = self.find_binary()
-        if not binary:
-            return False, "Deskflow 1.27.0 or newer is not installed, or deskflow-core is not in PATH."
+        command_prefix = [binary] if binary else self._flatpak_command_prefix()
+        if not command_prefix:
+            return False, (
+                "Deskflow 1.27.0 or newer was not found. Install deskflow-core "
+                "or the org.deskflow.deskflow Flatpak."
+            )
         try:
             result = subprocess.run(
-                [binary, "--version"], capture_output=True, text=True, timeout=8, check=False
+                [*command_prefix, "--version"],
+                capture_output=True, text=True, timeout=8, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             return False, f"Could not run deskflow-core: {error}"
         output = (result.stdout or "") + "\n" + (result.stderr or "")
         match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
-        if not match:
+        if result.returncode != 0 or not match:
             return False, "Could not determine the installed Deskflow version."
         version = tuple(int(part) for part in match.groups())
         if version < MIN_DESKFLOW_VERSION:
             return False, "Mixput requires Deskflow 1.27.0 or newer."
-        self._binary = binary
+        self._command_prefix = command_prefix
+        self._binary = command_prefix[0]
         return True, f"Deskflow {'.'.join(map(str, version))} is ready"
 
     def ensure_certificate(self) -> str:
@@ -295,7 +325,7 @@ class DeskflowManager:
                 raise DeskflowError(reason)
             fingerprint = self.ensure_certificate()
             settings = self._write_settings("server", local_computer, computer_names)
-            self._start("server", [self._binary, "server", "-s", str(settings)])
+            self._start("server", [*self._command_prefix, "server", "-s", str(settings)])
             return fingerprint
 
     def start_client(
@@ -311,7 +341,7 @@ class DeskflowManager:
                 "client", local_computer, remote_host=server_address
             )
             self._start(
-                "client", [self._binary, "client", server_address, "-s", str(settings)]
+                "client", [*self._command_prefix, "client", server_address, "-s", str(settings)]
             )
             return fingerprint
 
