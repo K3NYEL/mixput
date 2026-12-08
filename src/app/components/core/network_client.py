@@ -375,8 +375,9 @@ class NetworkClient:
                             fingerprint,
                         )
                     ):
+                        digest = fingerprint.split(":", 2)[2].upper()
                         self.on_barrier_metadata({
-                            "tls_fingerprint": fingerprint.lower(),
+                            "tls_fingerprint": "v2:sha256:" + digest,
                             "host": host,
                             "port": int(port),
                         })
