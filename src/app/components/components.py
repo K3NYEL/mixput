@@ -26,7 +26,7 @@ class App(tk.Canvas):
 
     NAV_ITEMS = (
         ("home", "Home"),
-        ("server", "Server"),
+        ("server", "Sharing"),
         ("server_logs", "Server Logs"),
         ("chat", "Chat"),
         ("devices", "Devices"),
