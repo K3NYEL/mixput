@@ -206,6 +206,8 @@ class ServerPreferences(tk.Frame):
         if coordinator["local"]:
             if self.client.running or (self.client._thread and self.client._thread.is_alive()):
                 self.client.disconnect()
+            self.manager.stop_client()
+            self._barrier_client_endpoint = None
             with self._auto_lock:
                 self._auto_peer_id = None
                 self._auto_endpoint = None
