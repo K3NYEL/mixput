@@ -72,7 +72,7 @@ class ServerPreferences(tk.Frame):
         self._client_status = "disconnected"
         self._active_port = 8080
         self._deskflow_client_endpoint = None
-        self._deskflow_server_screens = ()
+        self._deskflow_server_computers = ()
         self._session_devices = []
         self._authorized_devices = []
         self.local_ip = "0.0.0.0"
@@ -144,18 +144,6 @@ class ServerPreferences(tk.Frame):
         self.stop_button = self._button(actions, "Stop session", self.stop_server)
         self.stop_button.configure(state=tk.DISABLED)
         self.stop_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.switch_help_button = self._button(
-            actions, "How to switch screens", self.show_screen_switch_help
-        )
-        self.switch_help_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.layout_button = self._button(
-            actions, "Configure screen layout", self.open_deskflow_layout
-        )
-        self.layout_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.apply_layout_button = self._button(
-            actions, "Apply saved layout", self.apply_deskflow_layout
-        )
-        self.apply_layout_button.pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostics_button = self._button(actions, "Open diagnostics", self.open_diagnostics)
         self.diagnostics_button.pack(side=tk.RIGHT)
 
@@ -219,66 +207,6 @@ class ServerPreferences(tk.Frame):
             padx=12, pady=8, bg=self.colors["bg_main"], fg=self.colors["text_primary"],
             activebackground=self.colors["border"], activeforeground=self.colors["text_primary"],
         )
-
-    def show_screen_switch_help(self):
-        """Explain Deskflow's bidirectional edge-based screen switching."""
-        messagebox.showinfo(
-            "Switch between screens",
-            "Deskflow handles screen switching. Move the mouse to the configured "
-            "edge to enter the other computer; move it back across the matching "
-            "edge to return. The Mixput server/client roles do not need to swap.",
-            parent=self,
-        )
-
-    def open_deskflow_layout(self):
-        if self._role != "server":
-            messagebox.showinfo(
-                "Server mode required",
-                "Configure the screen layout on the computer acting as the Deskflow server.",
-                parent=self,
-            )
-            return False
-        was_running = self.manager.server_running or self.manager.client_running
-        if was_running:
-            self.manager.stop()
-            self._deskflow_server_screens = ()
-            self._queue_log(
-                "[Mixput] Deskflow paused so its screen layout can be edited."
-            )
-        try:
-            self.manager.open_layout_editor(self._authorized_deskflow_names())
-            self._queue_log(
-                "[Mixput] Deskflow GUI launch requested. Save the screen arrangement, "
-                "then click Apply saved layout to restart sharing."
-            )
-            return True
-        except (DeskflowError, OSError, ValueError) as error:
-            messagebox.showerror("Deskflow layout", str(error), parent=self)
-            if was_running and self._role == "server" and self._sharing_enabled:
-                self._start_deskflow_server()
-            return False
-
-    def apply_deskflow_layout(self):
-        if self._role != "server" or not self._sharing_enabled:
-            messagebox.showinfo(
-                "Server session required",
-                "Start a Mixput server session before applying its screen layout.",
-                parent=self,
-            )
-            return False
-        names = self._authorized_deskflow_names()
-        if len(names) < 2:
-            messagebox.showinfo(
-                "No connected computers",
-                "Connect and approve at least one client before applying a multi-screen layout.",
-                parent=self,
-            )
-            return False
-        self.manager.stop()
-        self._deskflow_server_screens = ()
-        self._start_deskflow_server()
-        self._queue_log("[Mixput] Applied the saved Deskflow screen layout.")
-        return self.manager.server_running
 
     def _queue_log(self, message):
         try:
@@ -478,14 +406,14 @@ class ServerPreferences(tk.Frame):
         if self._role != "server" or not self._sharing_enabled:
             return
         names = self._authorized_deskflow_names(client_id)
-        if self.manager.server_running and names == self._deskflow_server_screens:
+        if self.manager.server_running and names == self._deskflow_server_computers:
             return
         try:
             self.manager.start_server(names, local_computer=self.host_screen)
         except (DeskflowError, OSError, ValueError) as error:
             self._ui_events.put(("deskflow_server_error", str(error)))
             raise
-        self._deskflow_server_screens = names
+        self._deskflow_server_computers = names
         self._deskflow_error = None
         self._server_status = "connected"
         self._queue_log("[Mixput] Deskflow topology updated for an authenticated client.")
@@ -500,17 +428,17 @@ class ServerPreferences(tk.Frame):
         computer_names = self._authorized_deskflow_names()
         if len(computer_names) < 2:
             self.manager.stop()
-            self._deskflow_server_screens = ()
+            self._deskflow_server_computers = ()
             self._deskflow_error = None
             return
-        if self.manager.server_running and computer_names == self._deskflow_server_screens:
+        if self.manager.server_running and computer_names == self._deskflow_server_computers:
             return
         try:
             fingerprint = self.manager.start_server(
                 computer_names, local_computer=self.host_screen
             )
             self.server.set_deskflow_fingerprint(fingerprint)
-            self._deskflow_server_screens = computer_names
+            self._deskflow_server_computers = computer_names
             self._deskflow_error = None
             self._queue_log("[Mixput] Deskflow server is active.")
         except (DeskflowError, OSError, ValueError) as error:
@@ -573,7 +501,7 @@ class ServerPreferences(tk.Frame):
         self._is_coordinator = True
         self._server_status = "listening"
         self._deskflow_error = None
-        self._deskflow_server_screens = ()
+        self._deskflow_server_computers = ()
         if not self.server.start("0.0.0.0", 8080):
             self._sharing_enabled = False
             self._is_coordinator = False
@@ -672,7 +600,7 @@ class ServerPreferences(tk.Frame):
         self.server.stop()
         self.manager.shutdown()
         self._deskflow_client_endpoint = None
-        self._deskflow_server_screens = ()
+        self._deskflow_server_computers = ()
         self._server_status = "stopped"
         self._deskflow_error = None
         self._client_status = "disconnected"
@@ -712,7 +640,7 @@ class ServerPreferences(tk.Frame):
         ):
             self.server.revoke_device(device["id"])
             self._refresh_authorized_devices()
-            self._deskflow_server_screens = ()
+            self._deskflow_server_computers = ()
             self._start_deskflow_server()
 
     def _refresh_authorized_devices(self):
@@ -736,7 +664,7 @@ class ServerPreferences(tk.Frame):
         if status in ("stopped", "error") and self._sharing_enabled and self._role == "server":
             self.manager.stop()
             self._sharing_enabled = False
-            self._deskflow_server_screens = ()
+            self._deskflow_server_computers = ()
             self.discovery.set_endpoint(sharing=False)
             self.on_sharing_changed(False, self._active_port)
             self.start_button.configure(state=tk.NORMAL)
