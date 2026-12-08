@@ -144,6 +144,10 @@ class ServerPreferences(tk.Frame):
         self.stop_button = self._button(actions, "Stop session", self.stop_server)
         self.stop_button.configure(state=tk.DISABLED)
         self.stop_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.layout_button = self._button(
+            actions, "Configure screen layout", self.open_deskflow_layout
+        )
+        self.layout_button.pack(side=tk.LEFT, padx=(8, 0))
         self.diagnostics_button = self._button(actions, "Open diagnostics", self.open_diagnostics)
         self.diagnostics_button.pack(side=tk.RIGHT)
 
@@ -208,6 +212,24 @@ class ServerPreferences(tk.Frame):
             padx=12, pady=8, bg=self.colors["bg_main"], fg=self.colors["text_primary"],
             activebackground=self.colors["border"], activeforeground=self.colors["text_primary"],
         )
+
+    def open_deskflow_layout(self):
+        if self._role != "server":
+            messagebox.showinfo(
+                "Server mode required",
+                "Configure the screen layout on the computer acting as the Deskflow server.",
+                parent=self,
+            )
+            return False
+        try:
+            self.manager.open_layout_editor(self._authorized_deskflow_names())
+            self._queue_log(
+                "[Mixput] Deskflow layout editor opened. Arrange the screens and save in Deskflow."
+            )
+            return True
+        except (DeskflowError, OSError, ValueError) as error:
+            messagebox.showerror("Deskflow layout", str(error), parent=self)
+            return False
 
     def _queue_log(self, message):
         try:
