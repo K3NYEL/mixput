@@ -17,7 +17,7 @@ See [the architecture guide](docs/ARCHITECTURE.md) for module responsibilities, 
 
 Only one role can be active on a computer at a time. Stop the current session before changing between Server and Client. A session supports one server and up to three clients.
 
-Mixput continues to manage discovery, pairing, authorization, revocation, and group chat. Deskflow handles keyboard and mouse transport. Each approved client gets a private Deskflow computer name derived from its paired session secret; that name is not included in LAN discovery messages. Mixput does not implement a second screen-layout editor: it reads the screen grid saved by Deskflow.
+Mixput continues to manage discovery, pairing, authorization, revocation, and group chat. Deskflow handles keyboard and mouse transport. Each approved client gets a private Deskflow computer name derived from its paired session secret; that name is not included in LAN discovery messages. Mixput assigns computers to a default horizontal sequence automatically; there is no layout editor or manual screen-layout configuration in Mixput.
 
 ## Deskflow dependency
 
