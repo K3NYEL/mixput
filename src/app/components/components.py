@@ -52,7 +52,7 @@ class App(tk.Canvas):
         panel = self.connection_panel.server_preferences
         panel.on_sharing_changed = self._set_discovery_sharing
         self.discovery.start()
-        # Discovery starts automatically; hosting is controlled from the Server page.
+        # Discovery and Barrier sharing start automatically when the dependency is available.
         self.show_page("home")
         self.after(1500, self.check_for_updates)
         self.after(1800, self._show_update_diagnostics)
