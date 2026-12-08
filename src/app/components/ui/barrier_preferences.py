@@ -506,15 +506,6 @@ class ServerPreferences(tk.Frame):
             "local_ip": self.local_ip,
         })
 
-    def _queue_log(self, message):
-        try:
-            self.after(0, self._dispatch_log, str(message))
-        except tk.TclError:
-            pass
-
-    def _dispatch_log(self, message):
-        self.on_activity(message)
-
     def refresh_network_info(self):
         _interface, self.local_ip = get_active_network_info()
         return self.local_ip
