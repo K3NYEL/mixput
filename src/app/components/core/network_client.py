@@ -21,11 +21,12 @@ MAX_CHAT_LENGTH = 1000
 
 class NetworkClient:
     def __init__(self, on_message=None, on_status=None, on_chat=None, on_session=None,
-                 input_backend=None, pairing_store=None):
+                 on_barrier_metadata=None, input_backend=None, pairing_store=None):
         self.on_message = on_message or (lambda message: None)
         self.on_status = on_status or (lambda status: None)
         self.on_chat = on_chat or (lambda message: None)
         self.on_session = on_session or (lambda state: None)
+        self.on_barrier_metadata = on_barrier_metadata or (lambda metadata: None)
         self.input_backend = input_backend
         self.pairings = pairing_store or PairingStore()
         self.running = False
@@ -356,6 +357,18 @@ class NetworkClient:
                 elif kind == "release_inputs":
                     if self.input_backend:
                         self.input_backend.release_all()
+                elif kind == "barrier_metadata":
+                    fingerprint = message.get("tls_fingerprint")
+                    if (
+                        isinstance(fingerprint, str)
+                        and len(fingerprint) == 59
+                        and all(char in "0123456789ABCDEFabcdef:" for char in fingerprint)
+                    ):
+                        self.on_barrier_metadata({
+                            "tls_fingerprint": fingerprint.upper(),
+                            "host": host,
+                            "port": int(port),
+                        })
                 elif kind == "chat":
                     sender, text = message.get("sender"), message.get("text")
                     if isinstance(sender, str) and isinstance(text, str) and len(text) <= MAX_CHAT_LENGTH:
