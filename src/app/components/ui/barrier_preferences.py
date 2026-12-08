@@ -1,6 +1,6 @@
 """Compact Mixput UI backed by Deskflow for keyboard/mouse transport.
 
-Mixput retains its encrypted pairing channel. Barrier's public TLS fingerprint and
+Mixput retains its encrypted pairing channel. Deskflow's TLS fingerprint and
 the per-client screen identity are delivered only after that pairing succeeds.
 """
 import queue
@@ -24,7 +24,7 @@ from app.components.core.pairing.pairing_store import PairingStore
 
 
 class ServerPreferences(tk.Frame):
-    """Owns discovery, secure pairing, and Barrier process lifecycle."""
+    """Owns discovery, secure pairing, and Deskflow process lifecycle."""
 
     def __init__(self, parent, discovery=None):
         self.colors = theme.CURRENT_THEME
@@ -57,6 +57,13 @@ class ServerPreferences(tk.Frame):
             on_deskflow_metadata=self._queue_deskflow_metadata,
             pairing_store=self.pairings,
         )
+        if discovery is not None:
+            previous_callback = getattr(self.discovery, "on_devices", None)
+            def notify_both(devices):
+                if previous_callback:
+                    previous_callback(devices)
+                self._queue_discovered_devices(devices)
+            self.discovery.on_devices = notify_both
         self._discovered_devices = []
         self._auto_peer_id = None
         self._auto_endpoint = None
@@ -111,7 +118,7 @@ class ServerPreferences(tk.Frame):
         ).pack(anchor=tk.W, padx=16, pady=(16, 4))
         tk.Label(
             self,
-            text="Discover nearby computers, approve them once, and let Mixput manage Barrier connections.",
+            text="Discover nearby computers, approve them once, and choose whether this computer is a Deskflow server or client.",
             font=("Arial", 9), bg=c["bg_secondary"], fg=c["text_secondary"],
             justify=tk.LEFT, wraplength=680,
         ).pack(anchor=tk.W, padx=16, pady=(0, 14))
@@ -537,8 +544,8 @@ class ServerPreferences(tk.Frame):
         ):
             self.server.revoke_device(device["id"])
             self._refresh_authorized_devices()
-            self._barrier_server_screens = ()
-            self._start_barrier_server()
+            self._deskflow_server_screens = ()
+            self._start_deskflow_server()
 
     def _refresh_authorized_devices(self):
         self._authorized_devices = self.server.pairings.list_authorized_clients()
