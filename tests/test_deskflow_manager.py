@@ -142,11 +142,16 @@ class DeskflowManagerTests(unittest.TestCase):
             manager._flatpak_launcher = lambda: "/usr/bin/flatpak"
             manager._ensure_layout_screens = lambda _names: Path(directory)
 
+            popen.return_value.poll.return_value = None
             self.assertTrue(manager.open_layout_editor(["host", "client"]))
 
             command = popen.call_args.args[0]
             self.assertEqual(
-                command, ["/usr/bin/flatpak", "run", "org.deskflow.deskflow"]
+                command,
+                [
+                    "/usr/bin/flatpak", "run", "--command=deskflow",
+                    "org.deskflow.deskflow",
+                ],
             )
 
     @patch(
