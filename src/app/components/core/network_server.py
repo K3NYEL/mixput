@@ -91,9 +91,14 @@ class NetworkServer:
         """Send Barrier's TLS identity only over already authenticated peer channels."""
         import re
 
-        value = str(fingerprint).strip().upper()
-        if not re.fullmatch(r"(?:[0-9A-F]{2}:){19}[0-9A-F]{2}", value):
-            raise ValueError("Invalid Barrier certificate fingerprint.")
+        raw = str(fingerprint).strip()
+        match = re.fullmatch(
+            r"v2:sha256:((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})",
+            raw, re.IGNORECASE,
+        )
+        if not match:
+            raise ValueError("Invalid Barrier SHA-256 certificate fingerprint.")
+        value = "v2:sha256:" + match.group(1).upper()
         with self._lock:
             self._barrier_fingerprint = value
             peers = list(self._peers.values())

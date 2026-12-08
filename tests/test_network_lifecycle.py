@@ -84,7 +84,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         server._lock = threading.RLock()
         channel = FakeChannel()
         server._peers = {"peer-a": {"channel": channel}}
-        fingerprint = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67"
+        fingerprint = "v2:sha256:" + ":".join(["01"] * 32)
 
         server.set_barrier_fingerprint(fingerprint)
 

@@ -8,8 +8,10 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import psutil
 import re
 import shutil
+import socket
 import subprocess
 import threading
 from pathlib import Path
@@ -169,30 +171,47 @@ class BarrierManager:
             except OSError:
                 pass
 
-        result = subprocess.run(
+        sha1_result = subprocess.run(
             [self._openssl(), "x509", "-fingerprint", "-sha1", "-noout", "-in", str(certificate)],
             capture_output=True, text=True, timeout=15, check=False,
         )
-        if result.returncode:
-            raise BarrierError("Could not read the Barrier TLS certificate fingerprint.")
-        match = re.search(r"=([0-9A-Fa-f:]{20,})", result.stdout)
-        if not match:
-            raise BarrierError("OpenSSL returned an invalid Barrier certificate fingerprint.")
-        fingerprint = match.group(1).upper()
-        (fingerprint_dir / "Local.txt").write_text(fingerprint + "\n", encoding="ascii")
-        return fingerprint
+        if sha1_result.returncode:
+            raise BarrierError("Could not read the Barrier TLS certificate SHA-1 fingerprint.")
+        sha1_match = re.search(r"=([0-9A-Fa-f:]{20,})", sha1_result.stdout)
+        if not sha1_match:
+            raise BarrierError("OpenSSL returned an invalid Barrier SHA-1 fingerprint.")
+
+        sha256_result = subprocess.run(
+            [self._openssl(), "x509", "-fingerprint", "-sha256", "-noout", "-in", str(certificate)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        if sha256_result.returncode:
+            raise BarrierError("Could not read the Barrier TLS certificate SHA-256 fingerprint.")
+        sha256_match = re.search(r"=([0-9A-Fa-f:]{20,})", sha256_result.stdout)
+        if not sha256_match:
+            raise BarrierError("OpenSSL returned an invalid Barrier SHA-256 fingerprint.")
+
+        (fingerprint_dir / "Local.txt").write_text(
+            sha1_match.group(1).upper() + "\n", encoding="ascii"
+        )
+        return "v2:sha256:" + sha256_match.group(1).upper()
 
     def trust_server_fingerprint(self, fingerprint: str) -> None:
         """Trust a fingerprint only after the UI has obtained explicit user approval."""
-        normalized = str(fingerprint).strip().upper()
-        if not re.fullmatch(r"(?:[0-9A-F]{2}:){19}[0-9A-F]{2}", normalized):
-            raise ValueError("Invalid Barrier certificate fingerprint.")
+        raw = str(fingerprint).strip()
+        match = re.fullmatch(
+            r"v2:sha256:((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})", raw,
+            re.IGNORECASE,
+        )
+        if not match:
+            raise ValueError("Invalid Barrier SHA-256 certificate fingerprint.")
+        normalized = "v2:sha256:" + match.group(1).upper()
         path = self.profile_dir / "SSL" / "Fingerprints" / "TrustedServers.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         existing = set()
         if path.is_file():
-            existing = {line.strip().upper() for line in path.read_text(encoding="ascii").splitlines() if line.strip()}
-        if normalized not in existing:
+            existing = {line.strip().lower() for line in path.read_text(encoding="ascii").splitlines() if line.strip()}
+        if normalized.lower() not in existing:
             with path.open("a", encoding="ascii") as stream:
                 stream.write(normalized + "\n")
         try:
@@ -211,6 +230,68 @@ class BarrierManager:
         stream = path.open("a", encoding="utf-8")
         self._log_streams[role] = stream
         return stream
+
+    @staticmethod
+    def _assert_port_available(host: str = "0.0.0.0", port: int = BARRIER_PORT) -> None:
+        """Fail early rather than spawning a server that cannot bind its port."""
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((host, int(port)))
+        except OSError as error:
+            raise BarrierError(
+                f"Barrier TCP port {port} is already in use. "
+                "Mixput will not launch a duplicate Barrier server."
+            ) from error
+        finally:
+            probe.close()
+
+    def _stop_orphaned_profile_servers(self) -> None:
+        """Stop only Barrier servers launched with this exact Mixput profile."""
+        expected_profile = os.path.normcase(os.path.abspath(str(self.profile_dir)))
+        for process in psutil.process_iter(["name", "cmdline"]):
+            try:
+                process_name = Path(process.info.get("name") or "").stem.lower()
+                if process_name != "barriers":
+                    continue
+                command = process.info.get("cmdline") or []
+                profile_argument = None
+                for index, argument in enumerate(command):
+                    if argument == "--profile-dir" and index + 1 < len(command):
+                        profile_argument = command[index + 1]
+                        break
+                    if argument.startswith("--profile-dir="):
+                        profile_argument = argument.split("=", 1)[1]
+                        break
+                if not profile_argument:
+                    continue
+                actual_profile = os.path.normcase(os.path.abspath(profile_argument))
+                if actual_profile != expected_profile:
+                    continue
+
+                # Do not interrupt a Barrier server owned by another live
+                # Mixput process; only reap processes whose launcher has exited.
+                parent = process.parent()
+                if parent and Path(parent.name()).stem.lower() in {
+                    "python", "pythonw", "python3", "mixput",
+                }:
+                    continue
+
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except psutil.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+                self.logger(
+                    f"Stopped an orphaned Barrier server for profile {self.profile_dir}."
+                )
+            except (psutil.NoSuchProcess, psutil.ZombieProcess):
+                continue
+            except psutil.AccessDenied as error:
+                raise BarrierError(
+                    "Mixput found an old Barrier server for this profile but cannot stop it. "
+                    "Close that Mixput/Barrier session and try again."
+                ) from error
 
     def start_server(self, screen_names: Iterable[str], local_screen: str | None = None) -> str:
         available, reason = self.availability()
@@ -235,6 +316,8 @@ class BarrierManager:
 
         with self._lock:
             self.stop_server()
+            self._stop_orphaned_profile_servers()
+            self._assert_port_available()
             command = [
                 self.find_binary("barriers"), "--no-daemon", "--restart", "--enable-crypto",
                 "--profile-dir", str(self.profile_dir), "--config", str(config),

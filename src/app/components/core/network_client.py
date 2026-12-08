@@ -2,6 +2,7 @@
 import base64
 import os
 import platform
+import re
 import socket
 import threading
 
@@ -369,11 +370,14 @@ class NetworkClient:
                     fingerprint = message.get("tls_fingerprint")
                     if (
                         isinstance(fingerprint, str)
-                        and len(fingerprint) == 59
-                        and all(char in "0123456789ABCDEFabcdef:" for char in fingerprint)
+                        and re.fullmatch(
+                            r"v2:sha256:(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}",
+                            fingerprint,
+                        )
                     ):
+                        digest = fingerprint.split(":", 2)[2].upper()
                         self.on_barrier_metadata({
-                            "tls_fingerprint": fingerprint.upper(),
+                            "tls_fingerprint": "v2:sha256:" + digest,
                             "host": host,
                             "port": int(port),
                         })

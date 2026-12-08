@@ -41,7 +41,7 @@ class BarrierManagerTests(unittest.TestCase):
             build_server_config([])
 
     def test_trusted_fingerprint_is_validated_and_persisted(self):
-        fingerprint = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67"
+        fingerprint = "v2:sha256:" + ":".join(["01"] * 32)
         with tempfile.TemporaryDirectory() as directory:
             manager = BarrierManager(profile_dir=Path(directory))
             manager.trust_server_fingerprint(fingerprint)
@@ -56,6 +56,15 @@ class BarrierManagerTests(unittest.TestCase):
             manager = BarrierManager(profile_dir=Path(directory))
             with self.assertRaises(ValueError):
                 manager.trust_server_fingerprint("not-a-fingerprint")
+
+
+    def test_server_start_detects_occupied_port(self):
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            with self.assertRaisesRegex(Exception, "already in use"):
+                BarrierManager._assert_port_available("127.0.0.1", listener.getsockname()[1])
 
 
 if __name__ == "__main__":
