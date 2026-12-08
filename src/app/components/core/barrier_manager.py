@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import threading
 from pathlib import Path
@@ -169,24 +170,36 @@ class BarrierManager:
             except OSError:
                 pass
 
-        result = subprocess.run(
+        sha1_result = subprocess.run(
             [self._openssl(), "x509", "-fingerprint", "-sha1", "-noout", "-in", str(certificate)],
             capture_output=True, text=True, timeout=15, check=False,
         )
-        if result.returncode:
-            raise BarrierError("Could not read the Barrier TLS certificate fingerprint.")
-        match = re.search(r"=([0-9A-Fa-f:]{20,})", result.stdout)
-        if not match:
-            raise BarrierError("OpenSSL returned an invalid Barrier certificate fingerprint.")
-        fingerprint = match.group(1).upper()
-        (fingerprint_dir / "Local.txt").write_text(fingerprint + "\n", encoding="ascii")
-        return fingerprint
+        if sha1_result.returncode:
+            raise BarrierError("Could not read the Barrier TLS certificate SHA-1 fingerprint.")
+        sha1_match = re.search(r"=([0-9A-Fa-f:]{20,})", sha1_result.stdout)
+        if not sha1_match:
+            raise BarrierError("OpenSSL returned an invalid Barrier SHA-1 fingerprint.")
+
+        sha256_result = subprocess.run(
+            [self._openssl(), "x509", "-fingerprint", "-sha256", "-noout", "-in", str(certificate)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        if sha256_result.returncode:
+            raise BarrierError("Could not read the Barrier TLS certificate SHA-256 fingerprint.")
+        sha256_match = re.search(r"=([0-9A-Fa-f:]{20,})", sha256_result.stdout)
+        if not sha256_match:
+            raise BarrierError("OpenSSL returned an invalid Barrier SHA-256 fingerprint.")
+
+        (fingerprint_dir / "Local.txt").write_text(
+            sha1_match.group(1).upper() + "\n", encoding="ascii"
+        )
+        return "v2:sha256:" + sha256_match.group(1).upper()
 
     def trust_server_fingerprint(self, fingerprint: str) -> None:
         """Trust a fingerprint only after the UI has obtained explicit user approval."""
-        normalized = str(fingerprint).strip().upper()
-        if not re.fullmatch(r"(?:[0-9A-F]{2}:){19}[0-9A-F]{2}", normalized):
-            raise ValueError("Invalid Barrier certificate fingerprint.")
+        normalized = str(fingerprint).strip().lower()
+        if not re.fullmatch(r"v2:sha256:(?:[0-9a-f]{2}:){31}[0-9a-f]{2}", normalized):
+            raise ValueError("Invalid Barrier SHA-256 certificate fingerprint.")
         path = self.profile_dir / "SSL" / "Fingerprints" / "TrustedServers.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         existing = set()
@@ -212,6 +225,20 @@ class BarrierManager:
         self._log_streams[role] = stream
         return stream
 
+    @staticmethod
+    def _assert_port_available(host: str = "0.0.0.0", port: int = BARRIER_PORT) -> None:
+        """Fail early rather than spawning a server that cannot bind its port."""
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((host, int(port)))
+        except OSError as error:
+            raise BarrierError(
+                f"Barrier TCP port {port} is already in use. "
+                "Mixput will not launch a duplicate Barrier server."
+            ) from error
+        finally:
+            probe.close()
+
     def start_server(self, screen_names: Iterable[str], local_screen: str | None = None) -> str:
         available, reason = self.availability()
         if not available:
@@ -225,6 +252,7 @@ class BarrierManager:
         if len(names) > _MAX_SCREENS:
             raise ValueError("A Mixput session can contain at most four computers.")
 
+        self._assert_port_available()
         fingerprint = self.ensure_server_certificate()
         config = self.profile_dir / "barrier.conf"
         config.write_text(build_server_config(names), encoding="utf-8")
