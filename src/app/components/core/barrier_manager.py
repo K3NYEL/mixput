@@ -197,15 +197,20 @@ class BarrierManager:
 
     def trust_server_fingerprint(self, fingerprint: str) -> None:
         """Trust a fingerprint only after the UI has obtained explicit user approval."""
-        normalized = str(fingerprint).strip().lower()
-        if not re.fullmatch(r"v2:sha256:(?:[0-9a-f]{2}:){31}[0-9a-f]{2}", normalized):
+        raw = str(fingerprint).strip()
+        match = re.fullmatch(
+            r"v2:sha256:((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})", raw,
+            re.IGNORECASE,
+        )
+        if not match:
             raise ValueError("Invalid Barrier SHA-256 certificate fingerprint.")
+        normalized = "v2:sha256:" + match.group(1).upper()
         path = self.profile_dir / "SSL" / "Fingerprints" / "TrustedServers.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         existing = set()
         if path.is_file():
-            existing = {line.strip().upper() for line in path.read_text(encoding="ascii").splitlines() if line.strip()}
-        if normalized not in existing:
+            existing = {line.strip().lower() for line in path.read_text(encoding="ascii").splitlines() if line.strip()}
+        if normalized.lower() not in existing:
             with path.open("a", encoding="ascii") as stream:
                 stream.write(normalized + "\n")
         try:
@@ -252,7 +257,6 @@ class BarrierManager:
         if len(names) > _MAX_SCREENS:
             raise ValueError("A Mixput session can contain at most four computers.")
 
-        self._assert_port_available()
         fingerprint = self.ensure_server_certificate()
         config = self.profile_dir / "barrier.conf"
         config.write_text(build_server_config(names), encoding="utf-8")
@@ -263,6 +267,7 @@ class BarrierManager:
 
         with self._lock:
             self.stop_server()
+            self._assert_port_available()
             command = [
                 self.find_binary("barriers"), "--no-daemon", "--restart", "--enable-crypto",
                 "--profile-dir", str(self.profile_dir), "--config", str(config),
