@@ -313,47 +313,11 @@ class App(tk.Canvas):
         self.devices_list.bind("<<ListboxSelect>>", self._select_discovered_device)
         actions = tk.Frame(discovered, bg=c["bg_main"])
         actions.pack(fill=tk.X, pady=(8, 0))
-        self.use_device_button = tk.Button(
-            actions, text="Connect to selected device",
-            command=self._use_selected_device, state=tk.DISABLED,
-            relief=tk.FLAT, cursor="hand2", padx=14, pady=8,
-            bg=c["border"], fg=c["text_primary"],
-            activebackground=c["border"], activeforeground=c["text_primary"],
-        )
-        self.use_device_button.pack(side=tk.LEFT)
         tk.Label(
-            actions, text="Only devices advertising an active Mixput server can be connected.",
+            actions,
+            text="Connections are managed automatically while sharing is enabled.",
             font=("Arial", 8), bg=c["bg_main"], fg=c["text_secondary"],
         ).pack(side=tk.LEFT, padx=10)
-
-        tk.Label(
-            discovered, text="Connect manually",
-            font=("Arial", 12, "bold"), bg=c["bg_main"], fg=c["text_primary"],
-        ).pack(anchor=tk.W, pady=(16, 6))
-        manual_row = tk.Frame(discovered, bg=c["bg_main"])
-        manual_row.pack(fill=tk.X)
-        self.manual_host_entry = tk.Entry(
-            manual_row, width=22, relief=tk.FLAT,
-            bg=c["bg_secondary"], fg=c["text_primary"],
-            insertbackground=c["text_primary"],
-        )
-        self.manual_host_entry.insert(0, "")
-        self.manual_host_entry.pack(side=tk.LEFT, ipady=7, padx=(0, 8))
-        self.manual_host_entry.bind("<Return>", lambda _event: self._connect_manual_device())
-        self.manual_port_entry = tk.Entry(
-            manual_row, width=7, relief=tk.FLAT,
-            bg=c["bg_secondary"], fg=c["text_primary"],
-            insertbackground=c["text_primary"],
-        )
-        self.manual_port_entry.insert(0, "8080")
-        self.manual_port_entry.pack(side=tk.LEFT, ipady=7, padx=(0, 8))
-        self.manual_connect_button = tk.Button(
-            manual_row, text="Connect", command=self._connect_manual_device,
-            relief=tk.FLAT, cursor="hand2", padx=14, pady=7,
-            bg=c["border"], fg=c["text_primary"],
-            activebackground=c["border"], activeforeground=c["text_primary"],
-        )
-        self.manual_connect_button.pack(side=tk.LEFT)
 
         settings = self._page("settings")
         self._heading(
@@ -491,7 +455,6 @@ class App(tk.Canvas):
             selected_id = previous_devices[selected[0]]["id"]
         self.discovered_devices = devices
         self.devices_list.delete(0, tk.END)
-        self.use_device_button.configure(state=tk.DISABLED)
         for device in devices:
             state = "Sharing" if device["sharing"] else "Available"
             self.devices_list.insert(
@@ -501,7 +464,6 @@ class App(tk.Canvas):
             self.discovery_status.configure(
                 text="No other Mixput devices found. Keep both apps open on the same LAN."
             )
-            self.use_device_button.configure(state=tk.DISABLED)
             return
         self.discovery_status.configure(
             text=f"{len(devices)} Mixput device(s) detected on this network."
@@ -510,48 +472,7 @@ class App(tk.Canvas):
             for index, device in enumerate(devices):
                 if device["id"] == selected_id:
                     self.devices_list.selection_set(index)
-                    self._select_discovered_device()
                     break
-
-    def _select_discovered_device(self, _event=None):
-        selected = self.devices_list.curselection()
-        if not selected or selected[0] >= len(self.discovered_devices):
-            self.use_device_button.configure(state=tk.DISABLED)
-            return
-        device = self.discovered_devices[selected[0]]
-        self.use_device_button.configure(
-            state=tk.NORMAL if device["sharing"] else tk.DISABLED
-        )
-
-    def _connect_manual_device(self):
-        host = self.manual_host_entry.get().strip()
-        try:
-            port = int(self.manual_port_entry.get().strip())
-            if not 1 <= port <= 65535:
-                raise ValueError("Port must be between 1 and 65535.")
-        except ValueError as error:
-            messagebox.showerror("Connection settings", str(error), parent=self)
-            return
-        if not host:
-            messagebox.showinfo("Connect to host", "Enter the host computer's LAN IPv4 address.", parent=self)
-            return
-        self.connection_panel.server_preferences.connect_discovered_device(host, port)
-
-    def _use_selected_device(self):
-        selected = self.devices_list.curselection()
-        if not selected or selected[0] >= len(self.discovered_devices):
-            return
-        device = self.discovered_devices[selected[0]]
-        if not device["sharing"]:
-            return
-        panel = self.connection_panel.server_preferences
-        if panel.server.running:
-            messagebox.showinfo("Mixput", "Stop this computer's server before joining another host.", parent=self)
-            return
-        if panel._client_status == "connected" or panel.client.running:
-            messagebox.showinfo("Mixput", "This laptop is already connected to another Mixput server.", parent=self)
-            return
-        panel.connect_discovered_device(device["ip"], device["port"])
 
     def _set_discovery_sharing(self, sharing, port):
         self.discovery.set_endpoint(tcp_port=port, sharing=sharing)
