@@ -13,7 +13,7 @@ import time
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from app.components.core.input_protocol import MAX_MESSAGE_BYTES, ProtocolError
+from app.components.core.input.input_protocol import MAX_MESSAGE_BYTES, ProtocolError
 
 MAX_PENDING_FRAMES = 256
 MAX_ENCRYPTED_FRAME_BYTES = MAX_MESSAGE_BYTES * 2
