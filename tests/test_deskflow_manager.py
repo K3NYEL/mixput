@@ -1,144 +1,60 @@
 import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
-from app.infrastructure.input_engines.deskflow.manager import (
-    DeskflowManager,
-    build_server_config,
-    computer_name_for_token,
-    normalize_computer_name,
-)
+from app.infrastructure.input_engines.deskflow.manager import DeskflowManager, DeskflowError
 
 
-class DeskflowManagerTests(unittest.TestCase):
-    def test_computer_names_are_normalized(self):
-        self.assertEqual(
-            normalize_computer_name("Monte Laptop / Windows"),
-            "monte_laptop_windows",
-        )
-
-    def test_computer_name_is_derived_from_pairing_secret(self):
-        token = "a" * 44
-        self.assertEqual(computer_name_for_token(token), computer_name_for_token(token))
-        self.assertNotEqual(computer_name_for_token(token), computer_name_for_token("b" * 44))
-        self.assertTrue(computer_name_for_token(token).startswith("m_"))
-
-    def test_server_config_creates_horizontal_links(self):
-        config = build_server_config(["host", "linux", "workstation"])
-        self.assertIn("right = linux", config)
-        self.assertIn("left = host", config)
-        self.assertIn("right = workstation", config)
-        self.assertIn("left = linux", config)
-        self.assertNotIn("section: screens", config)
-
-    def test_server_config_rejects_duplicate_computer_names(self):
-        with self.assertRaises(ValueError):
-            build_server_config(["same", "same"])
-
-    def test_server_config_rejects_more_than_four_computers(self):
-        with self.assertRaises(ValueError):
-            build_server_config(["one", "two", "three", "four", "five"])
-
-    def test_server_config_requires_a_computer(self):
-        with self.assertRaises(ValueError):
-            build_server_config([])
-
-    def test_certificate_is_created_and_fingerprinted(self):
+class DeskflowLauncherTests(unittest.TestCase):
+    def test_native_gui_is_detected(self):
         with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            fingerprint = manager.ensure_certificate()
-            self.assertRegex(fingerprint, r"^v2:sha256:[0-9a-f]{64}$")
-            self.assertTrue((Path(directory) / "tls" / "deskflow.pem").is_file())
+            executable = Path(directory) / "deskflow"
+            executable.write_text("", encoding="utf-8")
+            manager = DeskflowManager()
+            with patch(
+                "app.infrastructure.input_engines.deskflow.manager.shutil.which",
+                side_effect=lambda name: str(executable) if name == "deskflow" else None,
+            ):
+                available, message = manager.availability()
+            self.assertTrue(available)
+            self.assertIn("installed", message)
+            self.assertEqual(manager._launch_command, [str(executable)])
 
-    def test_trusted_server_and_client_fingerprints_are_persisted(self):
-        fingerprint = "v2:sha256:" + ("ab" * 32)
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            manager.trust_fingerprint(fingerprint, "server")
-            manager.trust_fingerprint(fingerprint, "server")
-            manager.trust_client_fingerprint(fingerprint)
-            tls = Path(directory) / "tls"
-            self.assertEqual(
-                (tls / "trusted-servers").read_text(encoding="ascii").splitlines(),
-                [fingerprint],
-            )
-            self.assertEqual(
-                (tls / "trusted-clients").read_text(encoding="ascii").splitlines(),
-                [fingerprint],
-            )
-
-    def test_trust_rejects_invalid_fingerprints_and_roles(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            with self.assertRaises(ValueError):
-                manager.trust_fingerprint("not-a-fingerprint", "server")
-            with self.assertRaises(ValueError):
-                manager.trust_fingerprint("v2:sha256:" + ("01" * 32), "unknown")
-
-    def test_server_settings_reference_the_external_topology(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            settings = manager._write_settings("server", "host", ["host", "client"])
-            text = settings.read_text(encoding="utf-8")
-            topology = (Path(directory) / "server-links.conf").read_text(encoding="utf-8")
-            self.assertIn("coreMode=2", text)
-            self.assertIn("[server]", text)
-            self.assertIn("enableClipboard=false", text)
-            self.assertIn("enableSwitchDelay=true", text)
-            self.assertIn("externalConfig=true", text)
-            self.assertIn("[computer_client]", text)
-            self.assertIn("name=client", text)
-            self.assertIn("right = client", topology)
-            self.assertIn("left = host", topology)
-
-            self.assertIn("[internalConfig]", text)
-            self.assertIn(r"screens\1\name = host", text)
-            self.assertIn(r"screens\2\name = client", text)
-            self.assertIn("numColumns =", text)
-            self.assertIn("numRows =", text)
-
-    @patch(
-        "app.infrastructure.input_engines.deskflow.manager.shutil.which",
-        side_effect=[None, "/usr/bin/flatpak"],
-    )
-    @patch("app.infrastructure.input_engines.deskflow.manager.subprocess.run")
-    def test_availability_detects_deskflow_flatpak(self, run, _which):
+    def test_flatpak_gui_is_detected(self):
         from types import SimpleNamespace
 
-        run.side_effect = [
-            SimpleNamespace(returncode=0, stdout="Deskflow Flatpak info", stderr=""),
-            SimpleNamespace(
-                returncode=0,
-                stdout="deskflow-core v1.27.0, protocol v1.8",
-                stderr="",
-            ),
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            available, message = manager.availability()
+        manager = DeskflowManager()
+        with patch(
+            "app.infrastructure.input_engines.deskflow.manager.shutil.which",
+            side_effect=lambda name: "/usr/bin/flatpak" if name == "flatpak" else None,
+        ), patch(
+            "app.infrastructure.input_engines.deskflow.manager.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout="Deskflow", stderr=""),
+        ):
+            available, _message = manager.availability()
+        self.assertTrue(available)
+        self.assertEqual(
+            manager._launch_command,
+            ["/usr/bin/flatpak", "run", "org.deskflow.deskflow"],
+        )
 
-            self.assertTrue(available)
-            self.assertIn("Deskflow 1.27.0", message)
-            self.assertEqual(manager._command_prefix[:2], ["/usr/bin/flatpak", "run"])
-            self.assertIn(
-                f"--filesystem={Path(directory).resolve()}:rw",
-                manager._command_prefix,
-            )
-            self.assertEqual(run.call_args_list[1].args[0][-1], "--version")
+    def test_open_launches_gui_without_managing_process(self):
+        manager = DeskflowManager()
+        manager._launch_command = ["/usr/bin/deskflow"]
+        with patch.object(manager, "availability", return_value=(True, "Deskflow is installed")), patch(
+            "app.infrastructure.input_engines.deskflow.manager.subprocess.Popen"
+        ) as popen:
+            self.assertTrue(manager.open())
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args.args[0], ["/usr/bin/deskflow"])
+        self.assertIsNone(manager.shutdown())
 
-    def test_client_settings_use_the_selected_server(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manager = DeskflowManager(profile_dir=Path(directory))
-            settings = manager._write_settings(
-                "client", "private-client-name", remote_host="192.168.0.100"
-            )
-            text = settings.read_text(encoding="utf-8")
-            self.assertIn("coreMode=1", text)
-            self.assertIn("computerName=private-client-name", text)
-            self.assertIn("[client]", text)
-            self.assertIn("remoteHost=192.168.0.100", text)
-            self.assertIn("checkPeerFingerprints=true", text)
+    def test_open_reports_missing_deskflow(self):
+        manager = DeskflowManager()
+        with patch.object(manager, "availability", return_value=(False, "not installed")):
+            with self.assertRaises(DeskflowError):
+                manager.open()
 
 
 if __name__ == "__main__":
