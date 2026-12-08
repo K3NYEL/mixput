@@ -469,9 +469,23 @@ class ServerPreferences(tk.Frame):
             return False
         if not self._sharing_enabled:
             self.start_server()
+        peer = next(
+            (
+                item for item in self._discovered_devices
+                if item.get("ip") == host and int(item.get("port", 8080)) == port
+            ),
+            None,
+        )
+        if not peer:
+            messagebox.showerror(
+                "Computer not found",
+                "Choose a computer currently discovered by Mixput.",
+                parent=self,
+            )
+            return False
         if self.client.running or (self.client._thread and self.client._thread.is_alive()):
             return False
-        return self.client.connect(host, port)
+        return self.client.connect(host, port, expected_host_id=peer["id"])
 
     def disconnect_client(self):
         self.client.disconnect()
