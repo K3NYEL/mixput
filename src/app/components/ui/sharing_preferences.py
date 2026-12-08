@@ -422,16 +422,18 @@ class ServerPreferences(tk.Frame):
         except (DeskflowError, OSError, ValueError) as error:
             messagebox.showerror("Deskflow setup failed", str(error), parent=self)
             return False
-        if not self.server.start("0.0.0.0", 8080):
-            self.manager.shutdown()
-            messagebox.showinfo("Mixput", "The sharing service is already starting or stopping.", parent=self)
-            return False
         self._role = "server"
         self.role_var.set("server")
         self._sharing_enabled = True
         self._is_coordinator = True
         self._server_status = "listening"
         self._deskflow_server_screens = (self.host_screen,)
+        if not self.server.start("0.0.0.0", 8080):
+            self._sharing_enabled = False
+            self._is_coordinator = False
+            self.manager.shutdown()
+            messagebox.showinfo("Mixput", "The sharing service is already starting or stopping.", parent=self)
+            return False
         self.discovery.set_endpoint(tcp_port=8080, sharing=True)
         self.discovery.start()
         self.on_sharing_changed(True, 8080)
@@ -490,11 +492,13 @@ class ServerPreferences(tk.Frame):
             return False
         self._role = "client"
         self.role_var.set("client")
-        if not self.client.connect(host, port, expected_host_id=peer.get("id")):
-            return False
         self._sharing_enabled = True
         self._is_coordinator = False
         self._client_status = "connecting"
+        if not self.client.connect(host, port, expected_host_id=peer.get("id")):
+            self._sharing_enabled = False
+            self._client_status = "disconnected"
+            return False
         self._server_status = "stopped"
         self.discovery.set_endpoint(tcp_port=8080, sharing=False)
         self.discovery.start()
