@@ -258,9 +258,6 @@ class ServerPreferences(tk.Frame):
             self.devices_list.insert(tk.END, f'This computer · {self.local_ip}')
             for peer in self._discovered_devices:
                 self.devices_list.insert(tk.END, f'{peer.get("name", "Computer")} · {peer.get("ip", "Unknown")}')
-        if self._sharing_enabled and self._role == "server" and self.server.running:
-            self._start_deskflow_server()
-
     def _on_role_changed(self):
         if self._sharing_enabled:
             self.role_var.set(self._role)
