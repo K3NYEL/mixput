@@ -154,11 +154,17 @@ class DeskflowManager:
             candidates = [Path.home() / "Library" / "Deskflow" / "Deskflow.conf"]
         else:
             config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-            candidates = [
-                Path.home() / ".var" / "app" / FLATPAK_APP_ID / "config" / "Deskflow" / "Deskflow.conf",
-                config_home / "Deskflow" / "Deskflow.conf",
-                Path("/etc/Deskflow/Deskflow.conf"),
-            ]
+            flatpak_settings = (
+                Path.home() / ".var" / "app" / FLATPAK_APP_ID
+                / "config" / "Deskflow" / "Deskflow.conf"
+            )
+            native_settings = config_home / "Deskflow" / "Deskflow.conf"
+            if self.find_binary():
+                candidates = [native_settings, Path("/etc/Deskflow/Deskflow.conf")]
+            elif self._flatpak_launcher():
+                return flatpak_settings
+            else:
+                candidates = [native_settings, flatpak_settings, Path("/etc/Deskflow/Deskflow.conf")]
         return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
 
     def _read_screen_layout(self) -> dict[str, tuple[int, int]]:
@@ -230,14 +236,12 @@ class DeskflowManager:
     def open_layout_editor(self, computer_names: Iterable[str]) -> bool:
         """Open Deskflow's native GUI after registering Mixput's screen identities."""
         settings_path = self._ensure_layout_screens(computer_names)
-        flatpak = self._flatpak_launcher()
-        if flatpak:
-            command = [flatpak, "run", FLATPAK_APP_ID]
-        else:
-            candidates = []
-            if self._binary:
-                core = Path(self._binary)
-                candidates.extend([core.with_name("deskflow.exe"), core.with_name("deskflow")])
+        native_core = self.find_binary()
+        if native_core:
+            candidates = [
+                Path(native_core).with_name("deskflow.exe"),
+                Path(native_core).with_name("deskflow"),
+            ]
             located = shutil.which("deskflow")
             if located:
                 candidates.append(Path(located))
@@ -252,6 +256,11 @@ class DeskflowManager:
             if gui is None:
                 raise DeskflowError("Deskflow's graphical application was not found.")
             command = [str(gui)]
+        else:
+            flatpak = self._flatpak_launcher()
+            if not flatpak:
+                raise DeskflowError("Deskflow's graphical application was not found.")
+            command = [flatpak, "run", FLATPAK_APP_ID]
         subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, cwd=str(settings_path.parent),
