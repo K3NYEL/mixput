@@ -1,7 +1,7 @@
 import tkinter as tk
 
 from app.components import theme
-from .server_preferences import create_server_preferences
+from .barrier_preferences import create_server_preferences
 
 
 def create_mixput_frame(parent):
