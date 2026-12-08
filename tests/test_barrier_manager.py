@@ -6,12 +6,19 @@ from app.components.core.barrier_manager import (
     BarrierManager,
     build_server_config,
     normalize_screen_name,
+    screen_name_for_token,
 )
 
 
 class BarrierManagerTests(unittest.TestCase):
     def test_screen_names_are_normalized(self):
         self.assertEqual(normalize_screen_name("Monte Laptop / Windows"), "monte_laptop_windows")
+
+    def test_screen_name_is_derived_from_pairing_secret(self):
+        token = "a" * 44
+        self.assertEqual(screen_name_for_token(token), screen_name_for_token(token))
+        self.assertNotEqual(screen_name_for_token(token), screen_name_for_token("b" * 44))
+        self.assertTrue(screen_name_for_token(token).startswith("m_"))
 
     def test_server_config_creates_horizontal_links(self):
         config = build_server_config(["host", "linux", "workstation"])
@@ -28,6 +35,10 @@ class BarrierManagerTests(unittest.TestCase):
     def test_server_config_rejects_more_than_four_screens(self):
         with self.assertRaises(ValueError):
             build_server_config(["one", "two", "three", "four", "five"])
+
+    def test_server_config_requires_a_screen(self):
+        with self.assertRaises(ValueError):
+            build_server_config([])
 
     def test_trusted_fingerprint_is_validated_and_persisted(self):
         fingerprint = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67"
