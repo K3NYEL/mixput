@@ -261,6 +261,8 @@ class ServerPreferences(tk.Frame):
                 return
             self.client.pairings.forget_host(*endpoint)
             saved_host = None
+            self._approved_hosts.add(peer_id)
+            self._coordinator_rejected = False
         if not saved_host and peer_id not in self._approved_hosts:
             approved_host = messagebox.askyesno(
                 "Connect to computer",
