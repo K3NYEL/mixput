@@ -268,6 +268,14 @@ class BarrierManager:
                 if actual_profile != expected_profile:
                     continue
 
+                # Do not interrupt a Barrier server owned by another live
+                # Mixput process; only reap processes whose launcher has exited.
+                parent = process.parent()
+                if parent and Path(parent.name()).stem.lower() in {
+                    "python", "pythonw", "python3", "mixput",
+                }:
+                    continue
+
                 process.terminate()
                 try:
                     process.wait(timeout=3)
