@@ -224,7 +224,7 @@ class BarrierManager:
         with self._lock:
             self.stop_server()
             command = [
-                self.find_binary("barriers"), "--no-daemon", "--enable-crypto",
+                self.find_binary("barriers"), "--no-daemon", "--restart", "--enable-crypto",
                 "--profile-dir", str(self.profile_dir), "--config", str(config),
                 "--name", local, "--debug", "INFO",
             ]
@@ -250,7 +250,7 @@ class BarrierManager:
         with self._lock:
             self.stop_client()
             command = [
-                self.find_binary("barrierc"), "--no-daemon", "--enable-crypto",
+                self.find_binary("barrierc"), "--no-daemon", "--restart", "--enable-crypto",
                 "--profile-dir", str(self.profile_dir), "--name", local,
                 "--debug", "INFO", address,
             ]
