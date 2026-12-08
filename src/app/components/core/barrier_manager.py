@@ -5,6 +5,7 @@ inside Mixput. This keeps the GPL-2.0 engine separate from the Mixput applicatio
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import re
@@ -46,6 +47,13 @@ def normalize_screen_name(value: str) -> str:
     if not name:
         raise ValueError("A device needs a non-empty screen name.")
     return name[:64]
+
+
+def screen_name_for_token(token: str) -> str:
+    """Derive a non-discoverable Barrier screen name from a paired session secret."""
+    if not isinstance(token, str) or len(token) < 32:
+        raise ValueError("A valid paired-device secret is required.")
+    return "m_" + hashlib.sha256(token.encode("ascii")).hexdigest()[:24]
 
 
 def build_server_config(screen_names: Iterable[str]) -> str:
