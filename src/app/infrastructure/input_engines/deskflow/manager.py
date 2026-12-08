@@ -146,12 +146,16 @@ class DeskflowManager:
                 candidates = [native_settings, flatpak_settings, Path("/etc/Deskflow/Deskflow.conf")]
         return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
 
-    def _ensure_layout_screens(self, computer_names: Iterable[str]) -> Path:
+    def _ensure_layout_screens(
+        self, computer_names: Iterable[str], settings_path: Path | None = None
+    ) -> Path:
         """Register session screens in Deskflow without exposing a manual layout editor."""
         names = [normalize_computer_name(name) for name in computer_names]
         if not names or len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
             raise ValueError("Invalid Deskflow screen registration.")
-        path = self._deskflow_settings_path()
+        # The core is launched with -s <server-settings.conf>, so its screen
+        # grid must be written into that exact settings file.
+        path = Path(settings_path) if settings_path is not None else self._deskflow_settings_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.optionxform = str
@@ -337,7 +341,6 @@ class DeskflowManager:
                 names.insert(0, local)
             if len(names) > _MAX_COMPUTERS or len(set(names)) != len(names):
                 raise ValueError("Invalid Deskflow computer topology.")
-            self._ensure_layout_screens(names)
             config_path = self.profile_dir / "server-links.conf"
             config_path.write_text(build_server_config(names), encoding="utf-8")
             lines.extend([
@@ -357,6 +360,8 @@ class DeskflowManager:
             lines.extend(["[client]", f"remoteHost={remote_host}", ""])
         settings = self.profile_dir / f"{role}-settings.conf"
         settings.write_text("\n".join(lines), encoding="utf-8")
+        if role == "server":
+            self._ensure_layout_screens(names, settings_path=settings)
         try:
             settings.chmod(0o600)
         except OSError:
