@@ -144,9 +144,10 @@ class ServerPreferences(tk.Frame):
         self.stop_button = self._button(actions, "Stop session", self.stop_server)
         self.stop_button.configure(state=tk.DISABLED)
         self.stop_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.transfer_button = self._button(actions, "Transfer control", self.transfer_control)
-        self.transfer_button.configure(state=tk.DISABLED)
-        self.transfer_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.switch_help_button = self._button(
+            actions, "How to switch screens", self.show_screen_switch_help
+        )
+        self.switch_help_button.pack(side=tk.LEFT, padx=(8, 0))
         self.layout_button = self._button(
             actions, "Configure screen layout", self.open_deskflow_layout
         )
@@ -219,26 +220,15 @@ class ServerPreferences(tk.Frame):
             activebackground=self.colors["border"], activeforeground=self.colors["text_primary"],
         )
 
-    def transfer_control(self):
-        """Switch the active desktop in a two-computer Mixput session."""
-        try:
-            if self._role == "server" and self.server.running:
-                transferred = self.server.transfer_control()
-            elif self._role == "client" and self.client.running:
-                transferred = self.client.request_control_transfer()
-            else:
-                transferred = False
-            if not transferred:
-                messagebox.showinfo(
-                    "Transfer control",
-                    "Connect exactly two computers and make sure shared-control mode is enabled.",
-                    parent=self,
-                )
-            return transferred
-        except Exception as error:
-            self._queue_log(f"[Mixput] Control transfer failed: {error}")
-            messagebox.showerror("Transfer control", str(error), parent=self)
-            return False
+    def show_screen_switch_help(self):
+        """Explain Deskflow's bidirectional edge-based screen switching."""
+        messagebox.showinfo(
+            "Switch between screens",
+            "Deskflow handles screen switching. Move the mouse to the configured "
+            "edge to enter the other computer; move it back across the matching "
+            "edge to return. The Mixput server/client roles do not need to swap.",
+            parent=self,
+        )
 
     def open_deskflow_layout(self):
         if self._role != "server":
@@ -248,14 +238,24 @@ class ServerPreferences(tk.Frame):
                 parent=self,
             )
             return False
+        was_running = self.manager.server_running or self.manager.client_running
+        if was_running:
+            self.manager.stop()
+            self._deskflow_server_screens = ()
+            self._queue_log(
+                "[Mixput] Deskflow paused so its screen layout can be edited."
+            )
         try:
             self.manager.open_layout_editor(self._authorized_deskflow_names())
             self._queue_log(
-                "[Mixput] Deskflow layout editor opened. Arrange and save the screens, then click Apply saved layout."
+                "[Mixput] Deskflow GUI launch requested. Save the screen arrangement, "
+                "then click Apply saved layout to restart sharing."
             )
             return True
         except (DeskflowError, OSError, ValueError) as error:
             messagebox.showerror("Deskflow layout", str(error), parent=self)
+            if was_running and self._role == "server" and self._sharing_enabled:
+                self._start_deskflow_server()
             return False
 
     def apply_deskflow_layout(self):
@@ -422,9 +422,6 @@ class ServerPreferences(tk.Frame):
 
     def _apply_server_devices(self, devices):
         self._session_devices = devices or []
-        if hasattr(self, "transfer_button"):
-            ready = self._sharing_enabled and len(self._session_devices) == 2
-            self.transfer_button.configure(state=tk.NORMAL if ready else tk.DISABLED)
         self._refresh_authorized_devices()
         if self._sharing_enabled and self._role == "server" and self.server.running:
             self._start_deskflow_server()
@@ -440,9 +437,6 @@ class ServerPreferences(tk.Frame):
         devices = state.get("devices", [])
         self._session_devices = devices
         self.client._devices = devices
-        if hasattr(self, "transfer_button"):
-            ready = self._sharing_enabled and len(devices) == 2
-            self.transfer_button.configure(state=tk.NORMAL if ready else tk.DISABLED)
         if devices:
             names = [str(item.get("name", "Computer")) for item in sorted(
                 devices, key=lambda item: item.get("index", 0)
@@ -673,8 +667,6 @@ class ServerPreferences(tk.Frame):
     def stop_server(self):
         self._sharing_enabled = False
         self._is_coordinator = False
-        if hasattr(self, "transfer_button"):
-            self.transfer_button.configure(state=tk.DISABLED)
         self.discovery.set_endpoint(sharing=False)
         self.client.disconnect()
         self.server.stop()
