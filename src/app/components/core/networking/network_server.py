@@ -9,14 +9,14 @@ from app.components.core.diagnostics import get_logger
 _LOG = get_logger("network_server")
 import uuid
 from cryptography.fernet import Fernet
-from app.components.core.input_protocol import PROTOCOL_VERSION, EVENT_TYPES, ProtocolError
-from app.components.core.pairing_handshake import (
+from app.components.core.input.input_protocol import PROTOCOL_VERSION, EVENT_TYPES, ProtocolError
+from app.components.core.pairing.pairing_handshake import (
     PAIRING_VERSION, send_control, receive_control, new_ephemeral_key,
     derive_pairing_key, encrypt_session_token,
 )
-from app.components.core.pairing_store import PairingStore
-from app.components.core.secure_transport import SecureChannel
-from app.components.core.input_ownership import InputOwnership
+from app.components.core.pairing.pairing_store import PairingStore
+from app.components.core.networking.secure_transport import SecureChannel
+from app.components.core.input.input_ownership import InputOwnership
 
 MAX_DEVICES = 4
 MAX_CHAT_LENGTH = 1000
