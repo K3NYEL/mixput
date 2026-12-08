@@ -310,7 +310,6 @@ class App(tk.Canvas):
             activestyle="none", font=("Arial", 10),
         )
         self.devices_list.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
-        self.devices_list.bind("<<ListboxSelect>>", self._select_discovered_device)
         actions = tk.Frame(discovered, bg=c["bg_main"])
         actions.pack(fill=tk.X, pady=(8, 0))
         tk.Label(
