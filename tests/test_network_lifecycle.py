@@ -3,10 +3,10 @@ import threading
 import unittest
 from pathlib import Path
 
-from app.components.core.network_client import NetworkClient
-from app.components.core.network_server import NetworkServer
-from app.components.core.device_discovery import DeviceDiscovery
-from app.components.core.pairing_store import PairingStore
+from app.components.core.networking.network_client import NetworkClient
+from app.components.core.networking.network_server import NetworkServer
+from app.components.core.networking.device_discovery import DeviceDiscovery
+from app.components.core.pairing.pairing_store import PairingStore
 
 
 class FakePairings:
@@ -139,7 +139,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(packet["event"]["key"], "a")
 
     def test_parked_source_cursor_cannot_trigger_edge_handoff(self):
-        from app.components.core.input_backend import InputBackend
+        from app.components.core.input.input_backend import InputBackend
 
         backend = InputBackend()
         backend.configure_edge_switch(("left", "right"), (100, 80))
@@ -173,7 +173,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertTrue(backend.relative)
 
     def test_active_peer_disconnect_restores_host_pointer_and_advances_epoch(self):
-        from app.components.core.input_ownership import InputOwnership
+        from app.components.core.input.input_ownership import InputOwnership
 
         backend = FakeInputBackend()
         server = NetworkServer.__new__(NetworkServer)
@@ -205,7 +205,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(state["ownership_epoch"], 1)
 
     def test_server_routes_peer_input_to_host(self):
-        from app.components.core.input_ownership import InputOwnership
+        from app.components.core.input.input_ownership import InputOwnership
 
         backend = FakeInputBackend()
         server = NetworkServer.__new__(NetworkServer)
@@ -223,7 +223,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(backend.events, [{"type": "key_down", "key": "a"}])
 
     def test_server_routes_peer_input_to_another_peer(self):
-        from app.components.core.input_ownership import InputOwnership
+        from app.components.core.input.input_ownership import InputOwnership
 
         server = NetworkServer.__new__(NetworkServer)
         server._lock = threading.RLock()
@@ -243,7 +243,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(target_channel.messages[-1]["target_id"], "peer-b")
 
     def test_linux_edge_callback_does_not_require_exclusive_capture(self):
-        from app.components.core.input_backend import InputBackend
+        from app.components.core.input.input_backend import InputBackend
 
         backend = InputBackend()
         detected = []
@@ -257,7 +257,7 @@ class NetworkLifecycleTests(unittest.TestCase):
 
     def test_windows_filter_allows_injected_cursor_recenter_events(self):
         from types import SimpleNamespace
-        from app.components.core.input_backend import InputBackend
+        from app.components.core.input.input_backend import InputBackend
 
         class Listener:
             def __init__(self):
@@ -281,7 +281,7 @@ class NetworkLifecycleTests(unittest.TestCase):
 
     def test_windows_filter_does_not_suppress_when_capture_is_inactive(self):
         from types import SimpleNamespace
-        from app.components.core.input_backend import InputBackend
+        from app.components.core.input.input_backend import InputBackend
 
         class Listener:
             suppressed = 0
@@ -295,7 +295,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(listener.suppressed, 0)
 
     def test_edge_detection_rearms_after_leaving_an_unavailable_edge(self):
-        from app.components.core.input_backend import InputBackend
+        from app.components.core.input.input_backend import InputBackend
 
         backend = InputBackend()
         backend.configure_edge_switch(("left", "right"), (100, 80))
@@ -324,7 +324,7 @@ class NetworkLifecycleTests(unittest.TestCase):
         self.assertEqual(channel.messages[-1]["side"], "right")
 
     def test_server_two_device_handoff_works_from_either_edge(self):
-        from app.components.core.input_ownership import InputOwnership
+        from app.components.core.input.input_ownership import InputOwnership
 
         server = NetworkServer.__new__(NetworkServer)
         server._lock = threading.RLock()
@@ -378,7 +378,7 @@ class NetworkLifecycleTests(unittest.TestCase):
             def park_cursor(self):
                 return True
 
-        from app.components.core.input_ownership import InputOwnership
+        from app.components.core.input.input_ownership import InputOwnership
 
         server = NetworkServer.__new__(NetworkServer)
         server._lock = threading.RLock()
