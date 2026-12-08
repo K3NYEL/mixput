@@ -243,6 +243,17 @@ class NetworkServer:
             peer = self._peers.get(device_id)
             return peer["name"] if peer else "Disconnected device"
 
+    def transfer_control(self):
+        """Toggle input ownership between the host and its only connected peer."""
+        with self._lock:
+            if self._local_mode or len(self._peers) != 1:
+                return False
+            peer_id = next(iter(self._peers))
+            target = peer_id if self._control_owner == "host" else "host"
+            if self._control_owner not in ("host", peer_id):
+                return False
+        return self._set_owner(target, "left" if target == "host" else "right")
+
     def _on_local_edge(self, side):
         if side not in ("left", "right"):
             return False
@@ -584,6 +595,20 @@ class NetworkServer:
                         self._set_owner("host", "right")
                     else:
                         self._notify_devices()
+                elif kind == "control_transfer":
+                    requested_epoch = message.get("ownership_epoch")
+                    with self._lock:
+                        valid = (
+                            self._peers.get(client_id) is peer
+                            and not peer.get("local_mode", False)
+                            and self._control_owner in ("host", client_id)
+                            and isinstance(requested_epoch, int)
+                            and not isinstance(requested_epoch, bool)
+                            and requested_epoch == self._ownership_epoch
+                        )
+                        target = client_id if self._control_owner == "host" else "host"
+                    if valid:
+                        self._set_owner(target, "left" if target == "host" else "right")
                 elif kind == "control_switch":
                     side = message.get("side")
                     requested_epoch = message.get("ownership_epoch")
