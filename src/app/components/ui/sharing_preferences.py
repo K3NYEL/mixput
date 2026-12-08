@@ -216,6 +216,8 @@ class ServerPreferences(tk.Frame):
                     self._ask_pairing_request(payload)
                 elif event == "deskflow_metadata":
                     self._start_deskflow_client(payload)
+                elif event == "discovered_devices":
+                    self._apply_discovered_devices(payload)
         except tk.TclError:
             return
         if self.winfo_exists():
@@ -235,10 +237,7 @@ class ServerPreferences(tk.Frame):
             self.after(250, self._refresh_authorized_devices)
 
     def _queue_discovered_devices(self, devices):
-        try:
-            self.after(0, self._apply_discovered_devices, devices)
-        except tk.TclError:
-            pass
+        self._ui_events.put(("discovered_devices", devices))
 
     def _apply_discovered_devices(self, devices):
         self._discovered_devices = [
@@ -255,8 +254,8 @@ class ServerPreferences(tk.Frame):
                 self.devices_list.insert(tk.END, "No Mixput servers found")
         else:
             self.devices_list.insert(tk.END, f'This computer · {self.local_ip}')
-            for peer in self._discovered_devices:
-                self.devices_list.insert(tk.END, f'{peer.get("name", "Computer")} · {peer.get("ip", "Unknown")}')
+            for device in self.server.connected_devices[1:]:
+                self.devices_list.insert(tk.END, f'{device.get("name", "Client")} · connected')
     def _on_role_changed(self):
         if self._sharing_enabled:
             self.role_var.set(self._role)
