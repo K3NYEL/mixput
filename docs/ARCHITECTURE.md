@@ -2,196 +2,53 @@
 
 ## Purpose
 
-Mixput is the control plane for a trusted-LAN desktop session. It discovers computers, establishes paired identities, authorizes membership, coordinates the session, and provides chat and diagnostics. A dedicated input engine owns keyboard/mouse capture, pointer movement, and screen-edge switching.
+Mixput is a lightweight companion interface for Deskflow. It provides application settings, software updates, diagnostics, and optional LAN presence discovery so nearby Mixput installations can be found.
 
-Only one input engine may run per session. Mixput must not run a second capture/injection implementation alongside Deskflow.
+**Deskflow owns the complete KVM session.** Mixput must not implement a parallel connection, pairing, authentication, screen-layout, or input-transfer system.
 
-## Runtime architecture today
+## Runtime responsibilities
 
 ~~~mermaid
 flowchart TD
-    A["MainWindow · src/mixput"] --> B["App · components.py"]
-    B --> C["ServerPreferences · Tk UI/controller"]
-    C --> D["DeviceDiscovery"]
-    C --> E["NetworkServer / NetworkClient"]
-    E --> F["Pairing handshake + secure transport"]
-    C --> G["DeskflowManager"]
-    G --> H["deskflow-core server / client"]
-    E --> I["Group chat + session metadata"]
+    A["Mixput desktop UI"] --> B["LAN presence discovery"]
+    A --> C["Deskflow launcher"]
+    C --> D["Deskflow GUI"]
+    D --> E["Deskflow server/client and TLS trust"]
+    E --> F["Screen layout, edge switching, keyboard and mouse"]
 ~~~
 
-- **MainWindow** creates the Tk root window, configures diagnostics, and shuts the application down.
-- **App** builds the main window, pages, navigation, and dashboard. It also owns UI event dispatch and presentation state.
-- **ServerPreferences** is currently both a Tk view and the session coordinator. It connects discovery, secure networking, pairing approvals, coordinator election, and the external input-engine lifecycle.
-- **DeviceDiscovery** announces device metadata over UDP and maintains the peer list.
-- **NetworkServer / NetworkClient** implement the authenticated Mixput control channel, pairing, membership, session metadata, and group chat.
-- **DeskflowManager** locates and supervises Deskflow 1.27+ processes, builds default screen links, and manages TLS identities and peer trust.
+### Mixput
 
-## Module boundaries
+- Render the desktop UI, theme, settings, updater, and diagnostics.
+- Broadcast and display nearby Mixput installations as untrusted presence hints.
+- Display the peer IP address and Deskflow's default TCP port (24800) for manual use in Deskflow.
+- Locate and open the installed Deskflow GUI.
+- Never claim that a discovered computer is authenticated or connected.
 
-### Presentation
+### Deskflow
 
-Current location: **src/app/components/components.py** and **src/app/components/ui/**.
+- Server/client role selection.
+- Connection establishment and lifecycle.
+- TLS encryption and peer fingerprint confirmation.
+- Computer names and screen topology.
+- Screen placement and edge transitions.
+- Keyboard, mouse, and supported clipboard transport.
+- Connection status and its own logs.
 
-Presentation code owns Tk widgets, page layout, dialogs, and rendering. It may call application services and receive state updates through callbacks or a UI event queue. It should not create sockets, derive pairing credentials, manage TLS files, or start external processes directly.
+Mixput does not generate Deskflow configuration files, certificates, trusted fingerprint files, or screen layouts. It does not launch or supervise deskflow-core directly. It opens Deskflow's own GUI and leaves its settings and process lifecycle to Deskflow.
 
-Current debt: **components.py** contains the application shell and most page construction. **ServerPreferences** also contains substantial orchestration logic. These are the next extraction targets.
+## LAN presence discovery
 
-### Application orchestration
+Mixput uses UDP port **45821** only to announce that a Mixput installation is present. Announcements contain a transient discovery identifier, computer name, and Deskflow's default TCP port. They contain no pairing secret, authentication token, trusted identity, or session membership.
 
-Current location: primarily **ServerPreferences**.
+Discovery results are untrusted suggestions. They do not prove that Deskflow is installed, listening, or connected. A user may copy a discovered IP address and enter it in Deskflow.
 
-The application layer coordinates use cases: start/stop sharing, elect the coordinator, pair and approve computers, reconcile authorized members, start/stop/restart the input engine, and publish session state to the UI.
+Deskflow uses TCP port **24800** by default for its own KVM transport. Mixput does not open a TCP listener for device sessions and does not use port 8080.
 
-Target: extract this behavior into a Tk-independent **SessionCoordinator** or **SharingService**. It should receive dependencies through its constructor and expose state/events without importing Tkinter.
+## Legacy modules
 
-### Domain and session logic
-
-Current location: **src/app/components/core/**.
-
-This layer currently contains device identity, pairing rules, session membership, protocol validation, and secure-channel behavior. It should remain independent of Tk widgets and external KVM process details.
-
-Pairing credentials and private screen identifiers must stay out of UDP discovery announcements. Discovery is only a locator; authenticated pairing is the trust boundary.
-
-### Infrastructure and external input engines
-
-Location: **src/app/infrastructure/input_engines/**.
-
-External programs, process arguments, profile files, certificates, and platform-specific integration belong here rather than in the domain/core package.
-
-The active Deskflow implementation lives in:
-
-~~~text
-src/app/infrastructure/
-└── input_engines/
-    └── deskflow/
-        ├── __init__.py
-        └── manager.py
-~~~
-
-Mixput requires Deskflow 1.27.0 or newer and launches deskflow-core in either server or client mode. Do not reintroduce the retired input-engine adapter or its TLS handling.
-
-## Current core organization
-
-The existing core modules are grouped by responsibility as follows:
-
-~~~text
-src/app/components/core/
-├── devices/
-│   └── device_info.py
-├── networking/
-│   ├── device_discovery.py
-│   ├── network.py
-│   ├── network_client.py
-│   ├── network_server.py
-│   └── secure_transport.py
-├── pairing/
-│   ├── pairing_handshake.py
-│   └── pairing_store.py
-├── input/
-│   ├── input_backend.py
-│   ├── input_ownership.py
-│   ├── input_protocol.py
-│   └── x11_input_capture.py
-├── updates/
-│   ├── updater.py
-│   └── version.py
-├── diagnostics.py
-└── diagnostics.py
-~~~
-
-The categories above are organizational boundaries, not a redesign of their behavior. The legacy input package is intentionally kept separate from the active Deskflow integration until its remaining call sites and tests can be audited and removed safely. Diagnostics stays at the core root for now because it is a small cross-cutting utility used by multiple categories.
-
-## Target project structure
-
-This is the intended destination, not a claim that every directory already exists:
-
-~~~text
-src/
-├── mixput/
-│   └── __init__.py                 # executable entry point
-└── app/
-    ├── domain/
-    │   ├── devices/                # device identity and membership
-    │   ├── pairing/                # pairing rules and credentials
-    │   └── sessions/               # session state and coordinator rules
-    ├── application/
-    │   ├── services/               # use cases and orchestration
-    │   └── ports/                  # interfaces required by services
-    ├── infrastructure/
-    │   ├── networking/             # UDP discovery and TCP transport
-    │   ├── security/               # crypto and persistent stores
-    │   └── input_engines/
-    │       └── deskflow/
-    └── presentation/
-        └── tk/
-            ├── app.py              # window and composition root
-            ├── pages/
-            └── components/
-~~~
-
-Dependency direction:
-
-~~~text
-Presentation → Application → Domain
-                    ↑
-             Infrastructure
-~~~
-
-Infrastructure implements ports required by the application. Domain code must not import Tkinter, process managers, or a concrete input engine.
-
-## Input ownership rule
-
-| Responsibility | Owner |
-| --- | --- |
-| LAN discovery | Mixput |
-| Pairing and authorization | Mixput |
-| Coordinator election and membership | Mixput |
-| Group chat | Mixput |
-| Input-engine lifecycle | Mixput application service |
-| Mouse capture and movement | Deskflow |
-| Edge detection and screen switching | Deskflow |
-| Mouse buttons, scrolling, and keyboard transfer | Deskflow |
-
-Legacy custom input-capture and ownership code still exists in the current network modules and tests. The current UI composition does not pass an input backend into **NetworkServer** or **NetworkClient**, so that path is not part of the intended Deskflow integration. Remove it only in a separate, call-site-audited change; do not delete it opportunistically while changing the engine adapter.
-
-## Session lifecycle
-
-The application service should own one explicit lifecycle:
-
-~~~text
-STOPPED
-  → DISCOVERING
-  → PAIRING / AUTHORIZING
-  → STARTING_ENGINE
-  → ACTIVE
-  → DEGRADED (peer or engine lost)
-  → STOPPING
-  → STOPPED
-~~~
-
-Invariants:
-
-1. A discovered device is not an authorized device.
-2. Only paired and approved devices may enter the engine's screen topology.
-3. The user explicitly chooses one server role; each other authorized member chooses client mode and connects to that server.
-4. A session transition must not silently transfer keyboard/mouse ownership. The input engine decides screen switching from the configured topology.
-5. Engine failure or disconnection must be reflected as a degraded session, not reported as successful sharing.
-6. Stop/restart operations must be idempotent and terminate only processes owned by the current Mixput profile.
-
-## Incremental refactoring plan
-
-1. **Separate the external engine integration** — completed by adding **infrastructure/input_engines/deskflow** and replacing the retired legacy input-engine process manager.
-2. **Extract session orchestration** from **ServerPreferences** into a Tk-independent application service. Keep the current UI and callbacks working during this step.
-3. **Separate presentation pages** from the large **components.py** module. Keep one composition root responsible for constructing services and pages.
-4. **Define an input-engine port** after the Deskflow adapter has been validated on Windows and Linux X11.
-5. **Remove the legacy Mixput input-capture path** after all call sites and protocol messages are migrated. Then remove unused dependencies and obsolete tests.
-6. **Add lifecycle and integration tests** for coordinator changes, engine start/stop, unexpected disconnects, restart, and mixed Windows/Linux sessions.
-
-Each step should be small and reviewable. Pairing, saved credentials, chat, discovery ports, and the release workflow must remain unchanged unless a separate task explicitly requires otherwise.
+The previous Mixput pairing, session transport, group chat, and custom input-control modules remain in the repository as legacy code while their imports, tests, and packaging references are audited. They are not instantiated by the current Sharing UI and must not be reconnected to the runtime. Remove them in a follow-up cleanup after the full reference audit.
 
 ## Validation
 
-Automated tests should cover pure session rules, pairing and secure transport, engine configuration, fingerprint trust, process ownership, and lifecycle transitions. Mock external processes in unit tests.
-
-Physical end-to-end validation is still required for Windows 11 and Linux X11: first-time pairing, reconnect, cursor handoff in both directions, keyboard modifiers/layouts, mouse buttons and scrolling, engine crash/restart, coordinator loss, and clean shutdown.
+Automated tests cover the Deskflow GUI launcher and the unauthenticated discovery packet format. Physical end-to-end validation is still required on Windows 11 and Linux X11: open Deskflow, configure server/client roles in Deskflow, confirm its peer fingerprint prompt, arrange screens in Deskflow, and test pointer/keyboard movement in both directions.
