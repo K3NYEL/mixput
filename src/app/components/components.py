@@ -261,10 +261,6 @@ class App(tk.Canvas):
             self.home_count_value.configure(text=f"{len(self.discovered_devices)} found")
             names = " · ".join(item.get("name", "Computer") for item in self.discovered_devices)
             self.home_devices_value.configure(text=names or "No nearby Mixput computers found yet.")
-        if hasattr(self, "home_count_value"):
-            self.home_count_value.configure(text=f"{len(self.discovered_devices)} found")
-            names = " · ".join(item.get("name", "Computer") for item in self.discovered_devices)
-            self.home_devices_value.configure(text=names or "No nearby Mixput computers found yet.")
 
     def show_page(self, page_id):
         if page_id not in self._pages:
