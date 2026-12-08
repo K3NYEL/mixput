@@ -93,7 +93,6 @@ class DeskflowManager:
     """Own exactly one Deskflow core process in either server or client mode."""
 
     def __init__(self, profile_dir: str | Path | None = None, logger=None):
-        self._custom_profile_dir = profile_dir is not None
         self.profile_dir = Path(profile_dir) if profile_dir else _config_directory()
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logger or (lambda _message: None)
