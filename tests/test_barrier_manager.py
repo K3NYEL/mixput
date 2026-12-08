@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.components.core.barrier_manager import (
+from app.infrastructure.input_engines.barrier.manager import (
     BarrierManager,
     build_server_config,
     normalize_screen_name,
@@ -65,6 +65,12 @@ class BarrierManagerTests(unittest.TestCase):
             listener.bind(("127.0.0.1", 0))
             with self.assertRaisesRegex(Exception, "already in use"):
                 BarrierManager._assert_port_available("127.0.0.1", listener.getsockname()[1])
+
+    
+    def test_legacy_manager_import_remains_compatible(self):
+        from app.components.core.barrier_manager import BarrierManager as LegacyManager
+
+        self.assertIs(LegacyManager, BarrierManager)
 
 
 if __name__ == "__main__":
