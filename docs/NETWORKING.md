@@ -4,7 +4,7 @@
 
 Mixput delegates keyboard and mouse capture, screen-edge switching, and remote input delivery to [Barrier](https://github.com/debauchee/barrier). Mixput retains local-network discovery, authenticated device pairing, coordinator election, saved authorization, revocation, and group chat.
 
-Each computer starts a Mixput TCP pairing listener and UDP discovery while sharing is enabled. All participating devices see the same discovery set and independently elect the same coordinator: the device with the lexicographically smallest persistent Mixput identity. The coordinator runs the Barrier server; the other approved computers run Barrier clients. This keeps the normal connection workflow free of manual host/client selection and IP entry.
+When Barrier is installed, Mixput automatically starts its TCP pairing listener and UDP discovery after launch. All participating devices see the same discovery set and independently elect the same coordinator: the device with the lexicographically smallest persistent Mixput identity. The coordinator runs the Barrier server; the other approved computers run Barrier clients. This keeps the normal connection workflow free of manual host/client selection and IP entry. The user can stop sharing from the Server page or start it manually later if Barrier was installed after Mixput launched.
 
 A session contains at most four computers: one coordinator and up to three clients.
 
