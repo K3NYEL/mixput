@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -156,15 +157,15 @@ class DeskflowManager:
             subject = x509.Name([
                 x509.NameAttribute(NameOID.COMMON_NAME, "Mixput-Deskflow"),
             ])
-            now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
             certificate = (
                 x509.CertificateBuilder()
                 .subject_name(subject)
                 .issuer_name(subject)
                 .public_key(key.public_key())
                 .serial_number(x509.random_serial_number())
-                .not_valid_before(now - __import__("datetime").timedelta(minutes=5))
-                .not_valid_after(now + __import__("datetime").timedelta(days=3650))
+                .not_valid_before(now - timedelta(minutes=5))
+                .not_valid_after(now + timedelta(days=3650))
                 .sign(key, hashes.SHA256())
             )
             private_pem = key.private_bytes(
@@ -195,18 +196,19 @@ class DeskflowManager:
         path = self.profile_dir / "tls" / (
             "trusted-servers" if peer_role == "server" else "trusted-clients"
         )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        existing = {
-            line.strip().lower()
-            for line in path.read_text(encoding="ascii").splitlines()
-        } if path.is_file() else set()
-        if raw not in existing:
-            with path.open("a", encoding="ascii") as stream:
-                stream.write(raw + "\n")
-        try:
-            path.chmod(0o600)
-        except OSError:
-            pass
+        with self._lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            existing = {
+                line.strip().lower()
+                for line in path.read_text(encoding="ascii").splitlines()
+            } if path.is_file() else set()
+            if raw not in existing:
+                with path.open("a", encoding="ascii") as stream:
+                    stream.write(raw + "\n")
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
 
     def _write_settings(
         self, role: str, local_name: str, computer_names: Iterable[str] = (),
