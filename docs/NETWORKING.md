@@ -1,66 +1,90 @@
 # Mixput networking architecture
 
-## Session topology
+## Overview
 
-Every running Mixput instance starts the same TCP listener and advertises itself on the local network. Devices use their persistent random identity to elect the same session coordinator deterministically: the device with the lexicographically smallest identity among the visible peers coordinates the session. The coordinator is a temporary protocol role, not a user-selected host computer. All other devices automatically connect to it, and any connected computer can own physical input and move the shared pointer between desktops.
+Mixput delegates keyboard and mouse capture, screen-edge switching, and remote input delivery to [Barrier](https://github.com/debauchee/barrier). Mixput retains local-network discovery, authenticated device pairing, coordinator election, saved authorization, revocation, and group chat.
 
-The coordinator maintains the shared screen order and serializes cursor ownership changes. Input from a non-active computer is sent to the coordinator, which validates the authenticated sender, current target, ownership epoch and per-sender sequence before routing it to the active screen. The active computer keeps its own local input path. Stale, spoofed, out-of-order or unauthorized packets are rejected.
+Each computer starts a Mixput TCP pairing listener and UDP discovery while sharing is enabled. All participating devices see the same discovery set and independently elect the same coordinator: the device with the lexicographically smallest persistent Mixput identity. The coordinator runs the Barrier server; the other approved computers run Barrier clients. This keeps the normal connection workflow free of manual host/client selection and IP entry.
 
-This is automatic coordinator election with bidirectional input routing. It is not a fully decentralized peer-to-peer mesh: the elected coordinator remains responsible for session ordering and routing. If it disappears, discovery expires it and the remaining devices elect a replacement; the replacement may request pairing approval again.
+A session contains at most four computers: one coordinator and up to three clients.
 
-## Discovery and connection
+## Services and ports
 
-- UDP **45821**: local IPv4 broadcast announcements. These contain discovery metadata only; they do not carry pairing credentials or input.
-- TCP **8080**: every device listens on this port by default. Pairing, authenticated session setup, input events, topology updates and group chat use the elected coordinator's listener.
-- Both devices must be running Mixput on the same reachable LAN. The app starts discovery and listening automatically; users do not choose a host, enter an IP address or manually connect as a client.
-- Discovery is best-effort and depends on the LAN allowing broadcast traffic. Wi-Fi client isolation, guest networks and firewall rules can prevent peers from seeing each other.
-- Keep both ports available only on a trusted private LAN. Do not expose the TCP service to the public internet.
+| Service | Port | Purpose |
+| --- | ---: | --- |
+| Mixput discovery | UDP 45821 | Announces device identity, name, and whether sharing is enabled |
+| Mixput secure session | TCP 8080 | Pairing, authorization, coordinator state, and group chat |
+| Barrier | TCP 24800 | Keyboard and mouse transport |
 
-Discovery announcements are not an authorization mechanism. A newly elected coordinator must explicitly approve an unknown device before it receives a persistent session credential.
+The discovery packet contains no pairing credential, Barrier screen secret, or TLS fingerprint. Discovery is a locator only; it is not proof of identity.
 
-## Local mode and ownership
+Keep these services limited to a trusted private LAN. Do not expose them to the public internet. Wi-Fi client isolation, guest networks, and firewall policy can prevent devices from discovering or reaching each other.
 
-Ctrl+Alt+M toggles local mode on the current computer. When a receiver enters local mode, it tells the host, releases any injected held input, and returns ownership to the host if that receiver was active. When local mode is turned off, the host can enter the receiver again by moving to the appropriate screen edge. When the host enters local mode while a receiver is active, it sends a release-inputs control message so modifiers and mouse buttons are not left held remotely.
+## Pairing and Barrier identity
 
-## Linux desktop permissions
+1. A new device connects to the elected coordinator over Mixput TCP.
+2. The coordinator requests explicit user approval for an unknown device.
+3. Pairing uses ephemeral X25519 keys and HKDF-SHA256 to derive a wrapping key.
+4. The coordinator transfers a generated session token inside an AES-256-GCM authenticated-encryption message.
+5. Both computers store the session credential locally. The existing secure channel uses that credential for authenticated encrypted frames.
+6. The coordinator generates a local Barrier TLS certificate and fingerprint.
+7. The fingerprint is sent to already paired clients only inside the authenticated Mixput channel.
+8. A Barrier client trusts that fingerprint and uses a screen identifier derived from the shared pairing token.
 
-Linux input sharing currently requires an X11/Xorg desktop session. Mixput must run as the logged-in desktop user so it can use that session's `DISPLAY` and `XAUTHORITY` credentials. The X server must expose the XTEST extension for pointer and keyboard injection.
+The Barrier client screen identifier is not announced over UDP. The coordinator's generated Barrier configuration lists only the local screen and screen identifiers derived from authorized client credentials. A discovered device cannot join by copying a public device ID or hostname.
 
-Mixput checks the X11 connection and XTEST availability before starting input sharing and reports actionable errors in the UI. Do not run Mixput with `sudo`, do not loosen permissions on `/dev/input`, and do not add broad device permissions: this backend uses the user's X11 session rather than reading raw input devices. Wayland is not supported by this backend yet; choose an Xorg session at login.
+Revoking a device removes its stored credential and removes its private screen identifier from the generated Barrier configuration.
 
-## Pairing and secure transport
+## Barrier process lifecycle
 
-1. A new device sends a bounded pairing request with a fresh X25519 public key and random salt.
-2. The host asks the user to approve or reject that device.
-3. Both peers derive a wrapping key with HKDF-SHA256.
-4. The host creates a session token and transfers it inside an AES-256-GCM authenticated-encryption payload.
-5. The token is stored by the pairing store and used by the Fernet-authenticated session channel.
-6. Session frames carry sequence numbers; invalid, reordered or replayed frames are rejected.
+Mixput locates the separately installed `barriers` and `barrierc` command-line programs. It generates a per-user profile under the Mixput configuration directory, creates a local TLS certificate with OpenSSL, and writes a horizontal screen layout.
 
-The UDP discovery packet is intentionally separate from the authenticated TCP session. Never treat a discovered device name or IP address as proof of identity.
+The coordinator starts `barriers` with:
+- A generated configuration file
+- A private profile directory
+- TLS enabled
+- Automatic process restart enabled
+- Clipboard sharing disabled
 
-## Input transport and backpressure
+Approved clients start `barrierc` with:
+- The coordinator's LAN address
+- Their private paired screen identifier
+- TLS enabled
+- The coordinator fingerprint added to Barrier's trusted-server fingerprint file
+- Automatic process restart enabled
 
-The secure channel owns one bounded outbound queue and one writer thread per connection. Event-capture callbacks enqueue frames instead of calling socket.sendall() directly. This prevents a slow peer from blocking the local input-capture thread.
+The layout is horizontal and supports up to four computers. The order follows the order in which client credentials were authorized. Mixput restarts the Barrier server when the authorized screen layout changes.
 
-The queue is limited to 256 pending frames. If it fills, Mixput closes the secure connection rather than silently dropping arbitrary key/button transitions. The peer's disconnect cleanup releases held keys and mouse buttons. This is a fail-safe policy; it favors correct input state over keeping a congested session alive.
+Barrier is not bundled with Mixput. Every computer must have Barrier installed and both command-line programs available. OpenSSL is required for certificate creation. Barrier is GPL-2.0; see the upstream [license](https://github.com/debauchee/barrier/blob/master/LICENSE).
 
-TCP uses TCP_NODELAY and SO_KEEPALIVE. Reads remain blocking after the handshake; closing the channel shuts down the socket and wakes the receiver. This avoids sharing a short socket timeout with the asynchronous writer.
+## Group chat and session coordination
 
-## Reconnection and resource limits
+Group chat remains on Mixput's authenticated encrypted session. Keyboard and mouse events are no longer captured or forwarded by Mixput's custom input backend; Barrier owns that part of the session.
 
-The client retries a lost session using its saved pairing credential. The delay grows from 1 second to a maximum of 20 seconds. A manual disconnect cancels the retry loop.
+The Mixput coordinator still manages pairing and group membership. If it disappears, discovery expires the peer and the remaining devices elect a replacement. The new coordinator may need to receive approval for devices that have not yet been paired with it.
 
-The host limits concurrent unauthenticated handshakes to eight worker slots and enforces the four-computer session limit independently. Pairing approval can take up to 60 seconds, so the client handshake timeout allows 65 seconds.
+## Linux desktop requirements
+
+Linux input sharing requires a desktop session compatible with Barrier's X11 input integration. Mixput's supported Linux target is X11/Xorg. Do not run Mixput with `sudo` and do not loosen permissions on raw input devices. Wayland-only sessions are not supported by this integration.
+
+## Diagnostics
+
+Mixput writes its application diagnostics under the per-user state directory. Barrier process output is written to the Mixput Barrier profile as `server.log` and `client.log`.
+
+If a process fails to start:
+- Confirm Barrier is installed on every participating computer.
+- Confirm `barriers` and `barrierc` are discoverable by Mixput.
+- Confirm OpenSSL is installed or available in the Barrier installation directory.
+- Check the local Mixput log and the corresponding Barrier process log.
+- Confirm the firewall permits UDP 45821 and TCP 8080 and 24800 on the private LAN.
 
 ## Validation status
 
-The repository's unit tests cover secure bidirectional framing, replay/sequence rejection, oversized frames, bounded-queue overflow and input-protocol validation. They do not prove physical cursor handoff or end-to-end latency.
+The automated suite covers secure Mixput pairing/session behavior and the Barrier configuration builder, private screen-name derivation, and TLS fingerprint file handling. It does not prove physical cursor handoff, mixed-platform compatibility, or end-to-end latency.
 
-Before a release, test on real Windows and Linux X11 machines:
-- Keyboard layouts, modifiers, function keys, mouse buttons, movement and wheel from every connected computer.
-- Simultaneous input from more than one computer, repeated edge transitions and local-mode shortcut behavior.
-- Slow Wi-Fi, packet loss, disconnect/reconnect, server shutdown and authorization revocation.
-- Mixed display sizes, scaling and multi-monitor edge behavior.
-
-No latency benchmark is claimed by these changes. Wayland input portals, vertical layouts and multi-monitor routing remain separate work.
+Before a release, test on physical Windows and Linux X11 computers:
+- Keyboard layouts, modifiers, function keys, mouse buttons, movement, and scrolling.
+- Two-, three-, and four-computer horizontal layouts.
+- First-time pairing, saved reconnects, revocation, and coordinator changes.
+- Barrier process restart, network interruption, host shutdown, and firewall restrictions.
+- Different display sizes, scaling, and multi-monitor configurations.
