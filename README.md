@@ -37,7 +37,7 @@ Allow these ports through the firewall on the trusted private LAN. Do not expose
 
 New devices require explicit approval. Pairing uses ephemeral X25519 key agreement, HKDF-SHA256, and AES-GCM to transfer a persistent session credential. Deskflow TLS fingerprints are delivered only over that authenticated session and added to Deskflow's trusted peer lists only after Mixput pairing succeeds. Client computer names are derived from the shared pairing secret, so a discovered device cannot join merely by copying a public device ID or hostname.
 
-Deskflow clipboard sharing is disabled in the generated server configuration. Mixput's group chat continues to use the authenticated Mixput channel.
+Deskflow clipboard sharing is disabled in Mixput's server settings. Mixput's group chat continues to use the authenticated Mixput channel.
 
 ## Platform notes
 
