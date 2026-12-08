@@ -334,24 +334,37 @@ class ServerPreferences(tk.Frame):
     def _queue_deskflow_metadata(self, metadata):
         self._ui_events.put(("deskflow_metadata", metadata))
 
-    def _authorized_deskflow_names(self):
+    def _authorized_deskflow_names(self, preferred_client_id=None):
         records = self.server.pairings.list_authorized_clients()
+        records_by_id = {record.get("id"): record for record in records}
+        ordered = []
+        if preferred_client_id in records_by_id:
+            ordered.append(records_by_id[preferred_client_id])
+        connected_ids = [
+            device.get("id") for device in self.server.connected_devices[1:]
+            if device.get("id") in records_by_id and device.get("id") != preferred_client_id
+        ]
+        ordered.extend(records_by_id[device_id] for device_id in connected_ids)
+        ordered.extend(
+            record for record in records
+            if record.get("id") != preferred_client_id and record.get("id") not in set(connected_ids)
+        )
         names = [self.host_screen]
-        for record in records[:3]:
+        for record in ordered[:3]:
             try:
                 names.append(computer_name_for_token(record.get("token", "")))
             except ValueError:
                 continue
         return tuple(names)
 
-    def _trust_deskflow_client_fingerprint(self, fingerprint):
+    def _trust_deskflow_client_fingerprint(self, client_id, fingerprint):
         # This callback runs in the Mixput socket worker. It performs no Tk calls:
         # the server topology must include this client before its fingerprint is
         # acknowledged and the client starts Deskflow.
         self.manager.trust_client_fingerprint(fingerprint)
         if self._role != "server" or not self._sharing_enabled:
             return
-        names = self._authorized_deskflow_names()
+        names = self._authorized_deskflow_names(client_id)
         if self.manager.server_running and names == self._deskflow_server_screens:
             return
         self.manager.start_server(names, local_computer=self.host_screen)
