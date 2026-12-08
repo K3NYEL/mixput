@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from app.components.core.input_protocol import ProtocolError
+from app.components.core.input.input_protocol import ProtocolError
 
 PAIRING_VERSION = 1
 MAX_CONTROL_BYTES = 4096
