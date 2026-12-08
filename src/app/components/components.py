@@ -208,8 +208,8 @@ class App(tk.Canvas):
         self.home_activity.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
         server = self._page("server")
         self._heading(
-            server, "Server",
-            "Configure this laptop's Mixput server and control when it is available on your network.",
+            server, "Sharing",
+            "Mixput discovers nearby computers and manages the Barrier session automatically.",
         )
         self.connection_panel = create_mixput_frame(server)
         panel = self.connection_panel.server_preferences
