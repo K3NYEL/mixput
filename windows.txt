@@ -1,37 +1,9 @@
-Eso suele pasar porque OpenSSL está instalado, pero su carpeta bin no está agregada al PATH de Windows. Por eso where no encuentra el ejecutable.
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 
-Vamos a comprobarlo.
-1. Comprueba si OpenSSL está instalado
-Abre PowerShell y ejecuta:
-Get-ChildItem "C:\Program Files\OpenSSL" -Recurse -Filter openssl.exe -ErrorAction SilentlyContinue
-
-
-Comprueba también:
-Get-ChildItem "C:\Program Files (x86)\OpenSSL" -Recurse -Filter openssl.exe -ErrorAction SilentlyContinue
-
-
-2. Si aparece openssl.exe
-Por ejemplo, si la ruta es:
-C:\Program Files\OpenSSL-Win64\bin\openssl.exe
-
-
-Prueba directamente:
-& "C:\Program Files\OpenSSL-Win64\bin\openssl.exe" version
-
-
-Si funciona, agrega esta carpeta al PATH:
-C:\Program Files\OpenSSL-Win64\bin
-
-
-Después cierra y vuelve a abrir PowerShell.
-3. Comprueba que Windows lo reconoce
-where.exe openssl
-openssl version
-
-
-Correcto
- Si ambos comandos funcionan, OpenSSL está disponible desde el terminal.
-
-Una cosa importante para Mixput: no basta con que OpenSSL esté instalado; también necesitamos que Windows encuentre openssl.exe para que la integración con Barrier pueda utilizarlo.
-
-Pásame el resultado del primer comando. Así vemos dónde quedó instalado sin modificar nada innecesariamente.
+if (($userPath -split ';') -notcontains $opensslPath) {
+    [Environment]::SetEnvironmentVariable(
+        "Path",
+        "$userPath;$opensslPath",
+        "User"
+    )
+}
