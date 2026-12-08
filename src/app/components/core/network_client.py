@@ -183,8 +183,20 @@ class NetworkClient:
             channel = self._channel
         if not channel:
             return False
+        message = {
+            "version": PROTOCOL_VERSION,
+            "kind": "chat",
+            "sender_id": self._device_id,
+            "sender": socket.gethostname()[:64],
+            "text": text,
+        }
         try:
-            return bool(channel.send({"version": PROTOCOL_VERSION, "kind": "chat", "text": text}))
+            delivered = bool(channel.send(message))
+            if delivered:
+                # The coordinator relays chat to the other peers but does not
+                # echo it to the sender. Add the sender's copy locally.
+                self.on_chat(message)
+            return delivered
         except (OSError, ProtocolError, ValueError):
             return False
 
