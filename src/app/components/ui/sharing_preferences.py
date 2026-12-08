@@ -21,17 +21,8 @@ class ServerPreferences(tk.Frame):
         self.manager = DeskflowManager(logger=self._queue_log)
         self._owns_discovery = discovery is None
         self.discovery = discovery or DeviceDiscovery(on_devices=self._queue_discovered_devices)
-        if discovery is not None:
-            previous_callback = getattr(discovery, "on_devices", None)
-
-            def notify_both(devices):
-                if previous_callback:
-                    previous_callback(devices)
-                self._queue_discovered_devices(devices)
-
-            self.discovery.on_devices = notify_both
-
         self._discovered_devices = []
+        self._last_device_snapshot = None
         self.local_ip = "0.0.0.0"
         self.on_activity = lambda message: None
         self._build()
@@ -162,6 +153,11 @@ class ServerPreferences(tk.Frame):
             and isinstance(item.get("ip"), str)
             and isinstance(item.get("name"), str)
         ]
+        snapshot = tuple(
+            (item.get("name"), item.get("ip")) for item in self._discovered_devices
+        )
+        changed = snapshot != self._last_device_snapshot
+        self._last_device_snapshot = snapshot
         self.devices_list.delete(0, tk.END)
         for device in self._discovered_devices:
             self.devices_list.insert(
@@ -169,9 +165,10 @@ class ServerPreferences(tk.Frame):
             )
         if not self._discovered_devices:
             self.devices_list.insert(tk.END, "No nearby Mixput computers found")
-        self._queue_log(
-            f"[Mixput] Nearby computers detected: {len(self._discovered_devices)}"
-        )
+        if changed:
+            self._queue_log(
+                f"[Mixput] Nearby Mixput installations: {len(self._discovered_devices)}"
+            )
 
     def refresh_devices(self):
         self.discovery.refresh()
