@@ -69,7 +69,7 @@ src/app/infrastructure/
         └── manager.py
 ~~~
 
-Mixput requires Deskflow 1.27.0 or newer and launches deskflow-core in either server or client mode. Do not add new Barrier dependencies or retain Barrier-specific TLS handling.
+Mixput requires Deskflow 1.27.0 or newer and launches deskflow-core in either server or client mode. Do not reintroduce the retired Barrier adapter or its TLS handling.
 
 ## Current core organization
 
@@ -150,8 +150,8 @@ Infrastructure implements ports required by the application. Domain code must no
 | Group chat | Mixput |
 | Input-engine lifecycle and configuration | Mixput application service |
 | Mouse capture and movement | Deskflow |
-| Edge detection and screen switching | Barrier / Deskflow |
-| Mouse buttons, scrolling, and keyboard transfer | Barrier / Deskflow |
+| Edge detection and screen switching | Deskflow |
+| Mouse buttons, scrolling, and keyboard transfer | Deskflow |
 
 Legacy custom input-capture and ownership code still exists in the current network modules and tests. The current UI composition does not pass an input backend into **NetworkServer** or **NetworkClient**, so that path is not part of the intended Deskflow integration. Remove it only in a separate, call-site-audited change; do not delete it opportunistically while changing the engine adapter.
 
@@ -181,7 +181,7 @@ Invariants:
 
 ## Incremental refactoring plan
 
-1. **Separate the external engine integration** — completed by adding **infrastructure/input_engines/deskflow** and replacing the Barrier-specific process manager.
+1. **Separate the external engine integration** — completed by adding **infrastructure/input_engines/deskflow** and replacing the retired Barrier-specific process manager.
 2. **Extract session orchestration** from **ServerPreferences** into a Tk-independent application service. Keep the current UI and callbacks working during this step.
 3. **Separate presentation pages** from the large **components.py** module. Keep one composition root responsible for constructing services and pages.
 4. **Define an input-engine port** after the Deskflow adapter has been validated on Windows and Linux X11.
