@@ -1,18 +1,7 @@
-"""Deskflow 1.27+ integration for Mixput."""
-from .manager import (
-    DESKFLOW_PORT,
-    DeskflowError,
-    DeskflowManager,
-    build_server_config,
-    computer_name_for_token,
-    normalize_computer_name,
-)
+"""Deskflow launcher integration.
 
-__all__ = [
-    "DESKFLOW_PORT",
-    "DeskflowError",
-    "DeskflowManager",
-    "build_server_config",
-    "computer_name_for_token",
-    "normalize_computer_name",
-]
+Mixput opens Deskflow's GUI but does not configure, authenticate, or supervise sessions.
+"""
+from .manager import DeskflowError, DeskflowManager
+
+__all__ = ["DeskflowError", "DeskflowManager"]
