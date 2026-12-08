@@ -422,6 +422,9 @@ class ServerPreferences(tk.Frame):
 
     def _apply_server_devices(self, devices):
         self._session_devices = devices or []
+        if hasattr(self, "transfer_button"):
+            ready = self._sharing_enabled and len(self._session_devices) == 2
+            self.transfer_button.configure(state=tk.NORMAL if ready else tk.DISABLED)
         self._refresh_authorized_devices()
         if self._sharing_enabled and self._role == "server" and self.server.running:
             self._start_deskflow_server()
@@ -437,6 +440,9 @@ class ServerPreferences(tk.Frame):
         devices = state.get("devices", [])
         self._session_devices = devices
         self.client._devices = devices
+        if hasattr(self, "transfer_button"):
+            ready = self._sharing_enabled and len(devices) == 2
+            self.transfer_button.configure(state=tk.NORMAL if ready else tk.DISABLED)
         if devices:
             names = [str(item.get("name", "Computer")) for item in sorted(
                 devices, key=lambda item: item.get("index", 0)
@@ -667,6 +673,8 @@ class ServerPreferences(tk.Frame):
     def stop_server(self):
         self._sharing_enabled = False
         self._is_coordinator = False
+        if hasattr(self, "transfer_button"):
+            self.transfer_button.configure(state=tk.DISABLED)
         self.discovery.set_endpoint(sharing=False)
         self.client.disconnect()
         self.server.stop()
