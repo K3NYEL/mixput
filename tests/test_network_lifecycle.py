@@ -1,8 +1,12 @@
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 from app.components.core.network_client import NetworkClient
 from app.components.core.network_server import NetworkServer
+from app.components.core.device_discovery import DeviceDiscovery
+from app.components.core.pairing_store import PairingStore
 
 
 class FakePairings:
@@ -59,6 +63,22 @@ class FakeThread:
 
 
 class NetworkLifecycleTests(unittest.TestCase):
+
+    def test_device_identity_is_persisted_and_shared_by_components(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pairing_path = Path(directory) / "pairing.json"
+            pairings = PairingStore(path=pairing_path)
+            reloaded_pairings = PairingStore(path=pairing_path)
+            discovery = DeviceDiscovery(pairing_store=pairings)
+            server = NetworkServer(pairing_store=pairings)
+            client = NetworkClient(pairing_store=pairings)
+
+            self.assertEqual(pairings.device_id, reloaded_pairings.device_id)
+            self.assertEqual(discovery.device_id, pairings.device_id)
+            self.assertEqual(server.pairings.device_id, pairings.device_id)
+            self.assertEqual(client.pairings.device_id, pairings.device_id)
+            self.assertTrue(pairing_path.is_file())
+
     def test_barrier_fingerprint_is_sent_only_through_peer_channel(self):
         server = NetworkServer.__new__(NetworkServer)
         server._lock = threading.RLock()
