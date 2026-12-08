@@ -1,6 +1,6 @@
 import unittest
 
-from app.components.core.x11_input_capture import X11GrabController
+from app.components.core.input.x11_input_capture import X11GrabController
 
 
 class X11GrabStatusTests(unittest.TestCase):
