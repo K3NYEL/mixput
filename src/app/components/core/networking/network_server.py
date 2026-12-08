@@ -31,7 +31,7 @@ class NetworkServer:
         self.on_pairing_request = on_pairing_request or (lambda request: None)
         self.on_chat = on_chat or (lambda message: None)
         self.on_devices = on_devices or (lambda devices: None)
-        self.on_deskflow_fingerprint = on_deskflow_fingerprint or (lambda fingerprint: None)
+        self.on_deskflow_fingerprint = on_deskflow_fingerprint or (lambda _client_id, _fingerprint: None)
         self.pairings = pairing_store or PairingStore()
         self.running = False
         self._server_socket = None
@@ -522,7 +522,7 @@ class NetworkServer:
                 r"v2:sha256:[0-9a-f]{64}", client_fingerprint
             ):
                 raise ProtocolError("The peer did not provide a valid Deskflow TLS identity.")
-            self.on_deskflow_fingerprint(client_fingerprint)
+            self.on_deskflow_fingerprint(client_id, client_fingerprint)
             with self._lock:
                 index = len(self._peers) + 1
                 peer = {"id": client_id, "name": (name.strip() if 'name' in locals() else self.pairings.get_authorized_client(client_id)["name"]),
