@@ -13,8 +13,7 @@ See [the architecture guide](docs/ARCHITECTURE.md) for module responsibilities, 
 3. On the computer whose keyboard and mouse will be shared, choose Server and click Start server.
 4. On each other computer, choose Client, then select a discovered server or enter its IPv4 address and TCP port manually.
 5. Both sides approve a first-time Mixput pairing. Mixput then exchanges the Deskflow TLS fingerprints over the authenticated pairing channel.
-6. On the server computer, open Configure screen layout in Mixput. Mixput registers the paired screen names in Deskflow and opens Deskflow's own layout editor. Arrange the screens there and save.
-7. Return to Mixput and click Apply saved layout. Mixput reads Deskflow's saved grid positions and exports the corresponding native links for deskflow-core. Move the pointer across the configured screen edge to switch computers.
+6. Mixput starts Deskflow automatically after an approved client joins. The computers are arranged in a default horizontal sequence; move the pointer across a screen edge to switch computers and return across the opposite edge.
 
 Only one role can be active on a computer at a time. Stop the current session before changing between Server and Client. A session supports one server and up to three clients.
 
@@ -22,7 +21,7 @@ Mixput continues to manage discovery, pairing, authorization, revocation, and gr
 
 ## Deskflow dependency
 
-Deskflow is a separate system dependency and is not bundled inside Mixput. Install Deskflow 1.27.0 or newer on every participating computer and make sure deskflow-core is available in the system PATH or a standard installation directory. The Deskflow Flatpak is also supported. Mixput launches deskflow-core in either server or client mode and opens the installed Deskflow GUI for native screen layout editing.
+Deskflow is a separate system dependency and is not bundled inside Mixput. Install Deskflow 1.27.0 or newer on every participating computer and make sure deskflow-core is available in the system PATH or a standard installation directory. The Deskflow Flatpak is also supported. Mixput launches deskflow-core in either server or client mode and supplies a default horizontal screen arrangement automatically.
 
 Deskflow is licensed under GPL-2.0. Keeping it as a separately installed dependency avoids copying its binaries or source into Mixput's application packages. See the Deskflow repository and its license.
 
