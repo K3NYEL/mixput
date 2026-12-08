@@ -5,7 +5,6 @@ the per-client screen identity are delivered only after that pairing succeeds.
 """
 import queue
 import socket
-import threading
 import tkinter as tk
 from tkinter import messagebox
 
@@ -65,21 +64,11 @@ class ServerPreferences(tk.Frame):
                 self._queue_discovered_devices(devices)
             self.discovery.on_devices = notify_both
         self._discovered_devices = []
-        self._auto_peer_id = None
-        self._auto_endpoint = None
-        self._auto_lock = threading.RLock()
-        self._approved_hosts = set()
-        self._rejected_hosts = set()
-        self._coordinator_rejected = False
         self._sharing_enabled = False
         self._is_coordinator = False
-        self._coordinator_log_emitted = False
-        self._coordinator_rejected = False
-        self._approved_hosts.clear()
         self._server_status = "stopped"
         self._client_status = "disconnected"
         self._active_port = 8080
-        self._deskflow_fingerprint = ""
         self._deskflow_client_endpoint = None
         self._deskflow_server_screens = ()
         self._session_devices = []
@@ -405,7 +394,7 @@ class ServerPreferences(tk.Frame):
             local_name = computer_name_for_token(saved["token"])
             self.manager.start_client(host, local_name, fingerprint)
             self._deskflow_client_endpoint = endpoint
-            self._queue_log(f"[Mixput] Deskflow client connected to {host}.")
+            self._queue_log(f"[Mixput] Deskflow client process started for {host}.")
         except (DeskflowError, OSError, ValueError) as error:
             self._client_status = "error"
             self._queue_log(f"[Mixput] Deskflow client error: {error}")
@@ -530,8 +519,6 @@ class ServerPreferences(tk.Frame):
         self.client.disconnect()
         self.server.stop()
         self.manager.shutdown()
-        self._auto_peer_id = None
-        self._auto_endpoint = None
         self._deskflow_client_endpoint = None
         self._deskflow_server_screens = ()
         self._server_status = "stopped"
@@ -593,8 +580,15 @@ class ServerPreferences(tk.Frame):
 
     def _apply_server_status(self, status):
         self._server_status = status
-        if status == "stopped" and self._sharing_enabled:
-            self.status_label.configure(text="Sharing service stopped unexpectedly")
+        if status in ("stopped", "error") and self._sharing_enabled and self._role == "server":
+            self.manager.stop()
+            self._sharing_enabled = False
+            self._deskflow_server_screens = ()
+            self.discovery.set_endpoint(sharing=False)
+            self.on_sharing_changed(False, self._active_port)
+            self.start_button.configure(state=tk.NORMAL)
+            self.stop_button.configure(state=tk.DISABLED)
+            self._queue_log("[Mixput] Server session stopped because the Mixput listener is no longer active.")
         self._publish_state()
 
     def _queue_client_status(self, status):
@@ -621,7 +615,7 @@ class ServerPreferences(tk.Frame):
         if self.manager.server_running:
             status_text = "Server active · this computer shares its keyboard and mouse"
         elif self.manager.client_running:
-            status_text = "Client connected · Deskflow is sharing this desktop"
+            status_text = "Client mode · Deskflow process running"
         elif self._client_status == "connecting":
             status_text = "Connecting to the selected Mixput server…"
         elif self._server_status == "error" or self._client_status == "error":
